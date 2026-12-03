@@ -180,8 +180,10 @@ def _apply_task_status(upload: CalibreWebUpload, task: dict) -> None:
     stat_value = task.get("stat")
     if stat_value == 0:
         upload.status = "queued"
+        upload.error_message = None
     elif stat_value == 2:
         upload.status = "processing"
+        upload.error_message = None
     elif stat_value == 3:
         upload.status = "needs_match" if upload.calibre_book_id is None else "completed"
         upload.error_message = None
