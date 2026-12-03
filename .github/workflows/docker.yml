@@ -115,6 +115,10 @@ jobs:
           if [ "${{ github.event_name }}" = "release" ]; then
             SANITIZED="${{ needs.prepare-tags-and-names.outputs.sanitized_tag }}"
             TAGS="${IMAGE}:${SANITIZED}-${{ matrix.arch }},${IMAGE}:latest-${{ matrix.arch }}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            # Manual builds (for example, an integration test branch) must never
+            # overwrite the shared develop tag.
+            TAGS="${IMAGE}:manual-${SHA_SHORT}-${{ matrix.arch }}"
           else
             TAGS="${IMAGE}:develop-${{ matrix.arch }},${IMAGE}:${SHA_SHORT}-${{ matrix.arch }}"
           fi
@@ -171,6 +175,8 @@ jobs:
             SANITIZED="${{ needs.prepare-tags-and-names.outputs.sanitized_tag }}"
             docker buildx imagetools create -t "${IMAGE}:${SANITIZED}" "${IMAGE}:${SANITIZED}-amd64" "${IMAGE}:${SANITIZED}-arm64"
             docker buildx imagetools create -t "${IMAGE}:latest" "${IMAGE}:latest-amd64" "${IMAGE}:latest-arm64"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            docker buildx imagetools create -t "${IMAGE}:manual-${SHA_SHORT}" "${IMAGE}:manual-${SHA_SHORT}-amd64" "${IMAGE}:manual-${SHA_SHORT}-arm64"
           else
             docker buildx imagetools create -t "${IMAGE}:develop" "${IMAGE}:develop-amd64" "${IMAGE}:develop-arm64"
             docker buildx imagetools create -t "${IMAGE}:${SHA_SHORT}" "${IMAGE}:${SHA_SHORT}-amd64" "${IMAGE}:${SHA_SHORT}-arm64"
