@@ -398,8 +398,16 @@ def test_calibre_web_upload_and_book_routes_are_user_scoped(client, session, cre
 
 
 def test_active_calibre_web_upload_filename_is_unique_per_connection(session) -> None:
-    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
-    assert owner is not None and owner.id is not None
+    owner = User(
+        firstname="Test",
+        lastname="Reader",
+        email="calibre-upload-index@example.com",
+        hashed_password="test-hash",
+    )
+    session.add(owner)
+    session.commit()
+    session.refresh(owner)
+    assert owner.id is not None
     connection = CalibreWebConnection(
         user_id=owner.id,
         base_url="https://ebooks.example.com",
