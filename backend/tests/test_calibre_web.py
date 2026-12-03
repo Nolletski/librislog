@@ -397,6 +397,67 @@ def test_calibre_web_upload_and_book_routes_are_user_scoped(client, session, cre
     assert client.get(f"/api/calibre-web/uploads/{upload.id}").status_code == 404
 
 
+def test_active_calibre_web_upload_filename_is_unique_per_connection(session) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    first_book = Book(title="First", user_id=owner.id)
+    second_book = Book(title="Second", user_id=owner.id)
+    session.add_all([connection, first_book, second_book])
+    session.commit()
+    session.refresh(connection)
+    session.refresh(first_book)
+    session.refresh(second_book)
+    assert connection.id is not None
+    assert first_book.id is not None and second_book.id is not None
+
+    session.add(CalibreWebUpload(
+        connection_id=connection.id,
+        librislog_book_id=first_book.id,
+        filename="same.epub",
+        file_format="EPUB",
+        status="queued",
+    ))
+    session.commit()
+
+    from sqlalchemy.exc import IntegrityError
+
+    session.add(CalibreWebUpload(
+        connection_id=connection.id,
+        librislog_book_id=second_book.id,
+        filename="same.epub",
+        file_format="EPUB",
+        status="processing",
+    ))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+    active = session.exec(select(CalibreWebUpload).where(
+        CalibreWebUpload.connection_id == connection.id,
+        CalibreWebUpload.filename == "same.epub",
+    )).first()
+    assert active is not None
+    active.status = "failed"
+    session.add(active)
+    session.commit()
+
+    # Terminal records do not reserve the filename; a later retry is allowed.
+    session.add(CalibreWebUpload(
+        connection_id=connection.id,
+        librislog_book_id=second_book.id,
+        filename="same.epub",
+        file_format="EPUB",
+        status="queued",
+    ))
+    session.commit()
+
+
 def test_ebook_upload_checks_pdf_and_epub_signatures() -> None:
     pdf = UploadFile(filename="valid.pdf", file=BytesIO(b"%PDF-1.7 sample"))
     invalid_pdf = UploadFile(filename="fake.pdf", file=BytesIO(b"not a pdf"))
