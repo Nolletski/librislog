@@ -545,6 +545,17 @@ class CalibreWebUpload(SQLModel, table=True):
 
     __tablename__ = "calibre_web_upload"
 
+    __table_args__ = (
+        sa.Index(
+            "uq_calibre_web_upload_active_filename",
+            "connection_id",
+            "filename",
+            unique=True,
+            sqlite_where=sa.text("status IN ('queued', 'processing')"),
+            postgresql_where=sa.text("status IN ('queued', 'processing')"),
+        ),
+    )
+
     id: Optional[int] = Field(default=None, primary_key=True)
     connection_id: int = Field(foreign_key="calibre_web_connection.id", index=True)
     librislog_book_id: int = Field(foreign_key="book.id", index=True)
