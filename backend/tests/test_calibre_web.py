@@ -229,6 +229,18 @@ def test_upload_task_correlation_uses_new_task_and_filename() -> None:
     assert match["task_id"] == "new"
 
 
+def test_upload_task_correlation_fails_closed_without_display_name() -> None:
+    tasks = [
+        {"task_id": "new", "user": "Reader One", "taskMessage": "Upload done: book.epub"},
+    ]
+    assert _task_for_upload(tasks, set(), "book.epub") is None
+    assert _task_for_upload(tasks, set(), "book.epub", "") is None
+    assert _task_for_upload(
+        [{"task_id": "missing-user", "taskMessage": "Upload done: book.epub"}],
+        set(), "book.epub", "Reader One",
+    ) is None
+
+
 def test_upload_task_correlation_refuses_ambiguous_candidates() -> None:
     tasks = [
         {"task_id": "new-1", "user": "Reader One", "taskMessage": "Upload done: book.epub"},
