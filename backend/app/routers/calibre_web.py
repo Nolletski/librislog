@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import httpx
 import json
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -527,73 +528,8 @@ async def link_existing_calibre_book(
         raise HTTPException(status_code=409, detail="This Calibre-Web book is already linked.") from exc
 
     metadata_sync_error = None
-    try:
-        async with CalibreWebClient(connection, session) as client:
-            await _sync_metadata(client, session, book, link)
-        session.add(link)
-        session.commit()
-    except CalibreWebError as exc:
-        session.rollback()
-        metadata_sync_error = str(exc)
-
-    return BookLinkResponse(
-        linked=True,
-        calibre_book_id=body.calibre_book_id,
-        metadata_sync_error=metadata_sync_error,
-    )
-
-
-@router.post("/books/{book_id}/upload", response_model=UploadRead, status_code=202)
-async def upload_ebook(
-    book_id: int,
-    file: UploadFile = File(...),
-    replace_existing: bool = Form(False),
-    current_user: User = Depends(require_user),
-    session: Session = Depends(get_session),
-) -> UploadRead:
-    assert current_user.id is not None
-    book = session.get(Book, book_id)
-    if book is None or book.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Book not found.")
-
-    # Treat both POSIX and Windows separators as path separators. The remote
-    # library should receive only a plain filename, never a client-supplied path.
-    supplied_filename = (file.filename or "").replace("\\", "/")
-    filename = Path(supplied_filename).name
-    extension = Path(filename).suffix.lower()
-    if not filename or len(filename) > 255 or extension not in ALLOWED_EBOOK_FORMATS:
-        raise HTTPException(status_code=415, detail="Only EPUB and PDF files are supported.")
-    file.file.seek(0, 2)
-    file_size = file.file.tell()
-    file.file.seek(0)
-    if file_size == 0:
-        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
-    if file_size > MAX_EBOOK_SIZE_BYTES:
-        raise HTTPException(status_code=413, detail="The ebook exceeds the 100 MB upload limit.")
-    if not _validate_ebook_file(file, extension):
-        raise HTTPException(status_code=415, detail="The file content does not match a valid EPUB or PDF.")
-
-    connection = _get_connection(session, current_user.id)
-    pending_same_name = session.exec(
-        select(CalibreWebUpload).where(
-            CalibreWebUpload.connection_id == connection.id,
-            CalibreWebUpload.filename == filename,
-            CalibreWebUpload.status.in_(["queued", "processing"]),
-        )
-    ).first()
-    if pending_same_name:
-        raise HTTPException(
-            status_code=409,
-            detail="An upload with this filename is still processing. Wait for it to finish before retrying.",
-        )
-
-    link = session.exec(
-        select(CalibreWebBookLink).where(
-            CalibreWebBookLink.connection_id == connection.id,
-            CalibreWebBookLink.librislog_book_id == book_id,
-        )
-    ).first()
-
+    upload: CalibreWebUpload | None = None
+    remote_accepted = False
     try:
         async with CalibreWebClient(connection, session) as client:
             client.require_upload_permission()
@@ -612,22 +548,12 @@ async def upload_ebook(
                         status_code=409,
                         detail=f"This book already has a {file_format} format. Confirm replacement to overwrite it.",
                     )
-                result = await client.add_book_format(link.calibre_book_id, filename, file.file)
-                queued = result.get("queued")
-                if queued != filename:
-                    raise CalibreWebError("Calibre-Web did not confirm the format upload.")
                 calibre_book_id = link.calibre_book_id
             else:
-                result = await client.upload_new_book(filename, file.file)
-                queued = result.get("queued") or []
-                errors = result.get("errors") or []
-                if filename not in queued:
-                    message = errors[0].get("error") if errors and isinstance(errors[0], dict) else None
-                    raise CalibreWebError(message or "Calibre-Web did not queue the ebook.")
                 calibre_book_id = None
 
-            tasks = await client.get_tasks()
-            task = _task_for_upload(tasks, before_ids, filename, client.me.get("name"))
+            # Commit a durable reservation before contacting CWNG. The partial
+            # unique index protects this across workers and separate processes.
             upload = CalibreWebUpload(
                 connection_id=connection.id,
                 librislog_book_id=book_id,
@@ -635,17 +561,69 @@ async def upload_ebook(
                 file_format=extension.lstrip(".").upper(),
                 status="queued",
                 task_ids_before_json=json.dumps(sorted(before_ids)),
-                calibre_task_id=str(task.get("task_id")) if task else None,
                 calibre_book_id=calibre_book_id,
             )
+            session.add(upload)
+            try:
+                session.commit()
+            except IntegrityError as exc:
+                session.rollback()
+                raise HTTPException(
+                    status_code=409,
+                    detail="An upload with this filename is already queued or processing. Wait before retrying.",
+                ) from exc
+            session.refresh(upload)
+
+            if link:
+                result = await client.add_book_format(link.calibre_book_id, filename, file.file)
+                queued = result.get("queued")
+                if queued != filename:
+                    raise CalibreWebError("Calibre-Web did not confirm the format upload.")
+            else:
+                result = await client.upload_new_book(filename, file.file)
+                queued = result.get("queued") or []
+                errors = result.get("errors") or []
+                if filename not in queued:
+                    message = errors[0].get("error") if errors and isinstance(errors[0], dict) else None
+                    raise CalibreWebError(message or "Calibre-Web did not queue the ebook.")
+
+            # CWNG accepted the upload. If task lookup fails, leave the durable
+            # reservation queued so the status endpoint can correlate it later.
+            remote_accepted = True
+            tasks = await client.get_tasks()
+            task = _task_for_upload(tasks, before_ids, filename, client.me.get("name"))
+            upload.calibre_task_id = str(task.get("task_id")) if task else None
             if task:
                 _apply_task_status(upload, task)
+            upload.updated_at = datetime.now(timezone.utc)
             session.add(upload)
             session.commit()
             session.refresh(upload)
             return _upload_read(upload)
+    except HTTPException:
+        raise
     except CalibreWebError as exc:
-        session.rollback()
+        if upload is not None:
+            uncertain_transport = isinstance(exc.__cause__, httpx.HTTPError)
+            if remote_accepted or uncertain_transport:
+                upload.status = "queued"
+                upload.error_message = (
+                    "The upload may have reached Calibre-Web, but its task could not yet be verified. "
+                    "LibrisLog will keep checking; inspect the CWNG library before retrying."
+                )
+                upload.updated_at = datetime.now(timezone.utc)
+                session.add(upload)
+                session.commit()
+                session.refresh(upload)
+                return _upload_read(upload)
+
+            upload.status = "failed"
+            upload.error_message = str(exc)
+            upload.updated_at = datetime.now(timezone.utc)
+            session.add(upload)
+            session.commit()
+        else:
+            session.rollback()
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
