@@ -18,6 +18,22 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    duplicate = bind.execute(
+        sa.text(
+            "SELECT connection_id, filename, COUNT(*) AS active_count "
+            "FROM calibre_web_upload "
+            "WHERE status IN ('queued', 'processing') "
+            "GROUP BY connection_id, filename HAVING COUNT(*) > 1 LIMIT 1"
+        )
+    ).first()
+    if duplicate is not None:
+        raise RuntimeError(
+            "Cannot add the active Calibre-Web upload uniqueness index: "
+            "duplicate queued/processing filenames already exist. "
+            "Reconcile those uploads manually before retrying the migration."
+        )
+
     op.create_index(
         "uq_calibre_web_upload_active_filename",
         "calibre_web_upload",
