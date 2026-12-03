@@ -154,13 +154,18 @@ def _task_for_upload(
     display name and filename is therefore heuristic; ambiguity must never be
     resolved by taking the first task in the list.
     """
+    # Without the authenticated CWNG display name, task ownership cannot be
+    # established. Fail closed rather than risk attaching another user's task.
+    if not display_name or not display_name.strip():
+        return None
+
     escaped_filename = html.escape(filename)
     candidates = []
     for task in tasks:
         task_id = str(task.get("task_id", ""))
         message = str(task.get("taskMessage") or "")
         task_user = str(task.get("user") or "")
-        if display_name is not None and task_user != display_name:
+        if not task_user or task_user != display_name:
             continue
         if task_id and task_id not in before_ids and (
             filename in message or escaped_filename in message
