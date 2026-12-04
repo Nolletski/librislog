@@ -477,7 +477,7 @@ def test_calibre_web_upload_route_reserves_and_tracks_upload(client, session, mo
                 "task_id": "task-1",
                 "taskMessage": "Uploading sample.epub",
                 "user": "Reader One",
-                "stat": 3,
+                "stat": 2,
             }]
 
         async def upload_new_book(self, _filename, _file):
@@ -498,13 +498,20 @@ def test_calibre_web_upload_route_reserves_and_tracks_upload(client, session, mo
     payload = response.json()
     assert payload["filename"] == "sample.epub"
     assert payload["calibre_task_id"] == "task-1"
-    assert payload["status"] == "needs_match"
+    assert payload["status"] == "processing"
+
+    duplicate_content = BytesIO(content.getvalue())
+    duplicate_response = client.post(
+        f"/api/calibre-web/books/{book.id}/upload",
+        files={"file": ("sample.epub", duplicate_content, "application/epub+zip")},
+    )
+    assert duplicate_response.status_code == 409, duplicate_response.text
 
     stored = session.exec(
         select(CalibreWebUpload).where(CalibreWebUpload.filename == "sample.epub")
     ).first()
     assert stored is not None
-    assert stored.status == "needs_match"
+    assert stored.status == "processing"
 
 
 def test_active_calibre_web_upload_filename_is_unique_per_connection(session) -> None:
