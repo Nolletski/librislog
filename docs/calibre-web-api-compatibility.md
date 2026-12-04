@@ -24,8 +24,11 @@ available for review in the draft pull request. It has not been deployed.
   connection and filename, and allow only one active upload per LibrisLog book.
   The reservation remains in place while an upload is queued, processing, or
   awaiting explicit book matching; it is released after completion or failure.
-- EPUB and PDF uploads are limited to 100 MB, validated by file signature, and
-  forwarded using a sanitized basename. Existing formats can only be replaced
+- EPUB and PDF uploads are limited to 100 MB and forwarded using a sanitized
+  basename. EPUB validation checks the required first, uncompressed `mimetype`
+  ZIP entry and its exact fixed-size value before reading it, avoiding an
+  unbounded decompression allocation from a crafted archive. Existing formats
+  can only be replaced
   after the user explicitly confirms replacement.
 - CWNG upload tasks are correlated using task IDs observed before upload,
   the uploaded filename, and the authenticated account's CWNG display name
