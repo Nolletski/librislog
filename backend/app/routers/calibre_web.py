@@ -165,7 +165,10 @@ def _task_for_upload(
     for task in tasks:
         task_id = str(task.get("task_id", ""))
         message = str(task.get("taskMessage") or "")
-        # CWNG escapes task owners for safe HTML rendering; compare the decoded\n        # display name returned by /api/v1/auth/me so names containing &, <, etc.\n        # still correlate without weakening the exact-user check.\n        task_user = html.unescape(str(task.get("user") or ""))
+        # CWNG escapes task owners for safe HTML rendering; compare the decoded
+        # display name returned by /api/v1/auth/me so names containing &, <, etc.
+        # still correlate without weakening the exact-user check.
+        task_user = html.unescape(str(task.get("user") or ""))
         if not task_user or task_user != display_name:
             continue
         if task_id and task_id not in before_ids and (
