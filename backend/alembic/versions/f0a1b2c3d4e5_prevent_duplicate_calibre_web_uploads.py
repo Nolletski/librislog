@@ -23,7 +23,7 @@ def upgrade() -> None:
         sa.text(
             "SELECT connection_id, filename, COUNT(*) AS active_count "
             "FROM calibre_web_upload "
-            "WHERE status IN ('queued', 'processing') "
+            "WHERE status IN ('queued', 'processing', 'needs_match') "
             "GROUP BY connection_id, filename HAVING COUNT(*) > 1 LIMIT 1"
         )
     ).first()
@@ -38,7 +38,7 @@ def upgrade() -> None:
         sa.text(
             "SELECT connection_id, librislog_book_id, file_format, COUNT(*) AS active_count "
             "FROM calibre_web_upload "
-            "WHERE status IN ('queued', 'processing') "
+            "WHERE status IN ('queued', 'processing', 'needs_match') "
             "GROUP BY connection_id, librislog_book_id, file_format "
             "HAVING COUNT(*) > 1 LIMIT 1"
         )
@@ -55,16 +55,16 @@ def upgrade() -> None:
         "calibre_web_upload",
         ["connection_id", "filename"],
         unique=True,
-        sqlite_where=sa.text("status IN ('queued', 'processing')"),
-        postgresql_where=sa.text("status IN ('queued', 'processing')"),
+        sqlite_where=sa.text("status IN ('queued', 'processing', 'needs_match')"),
+        postgresql_where=sa.text("status IN ('queued', 'processing', 'needs_match')"),
     )
     op.create_index(
         "uq_calibre_web_upload_active_book_format",
         "calibre_web_upload",
         ["connection_id", "librislog_book_id", "file_format"],
         unique=True,
-        sqlite_where=sa.text("status IN ('queued', 'processing')"),
-        postgresql_where=sa.text("status IN ('queued', 'processing')"),
+        sqlite_where=sa.text("status IN ('queued', 'processing', 'needs_match')"),
+        postgresql_where=sa.text("status IN ('queued', 'processing', 'needs_match')"),
     )
 
 
