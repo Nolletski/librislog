@@ -230,6 +230,19 @@ def test_upload_task_correlation_uses_new_task_and_filename() -> None:
     assert match["task_id"] == "new"
 
 
+def test_upload_task_correlation_unescapes_cwng_display_name() -> None:
+    tasks = [
+        {
+            "task_id": "escaped-user",
+            "user": "Reader &amp; Writer",
+            "taskMessage": "Upload done: book.epub",
+        },
+    ]
+    match = _task_for_upload(tasks, set(), "book.epub", "Reader & Writer")
+    assert match is not None
+    assert match["task_id"] == "escaped-user"
+
+
 def test_upload_task_correlation_fails_closed_without_display_name() -> None:
     tasks = [
         {"task_id": "new", "user": "Reader One", "taskMessage": "Upload done: book.epub"},
