@@ -587,7 +587,7 @@ async def upload_ebook(
     if pending_same_name:
         raise HTTPException(
             status_code=409,
-            detail="An upload with this filename is still processing. Wait for it to finish before retrying.",
+            detail="An upload with this filename is active or awaiting book matching. Resolve it before retrying.",
         )
 
     link = session.exec(
@@ -639,7 +639,7 @@ async def upload_ebook(
                 session.rollback()
                 raise HTTPException(
                     status_code=409,
-                    detail="An upload with this filename is already queued or processing. Wait before retrying.",
+                    detail="An upload for this book or filename is already active or awaiting book matching. Resolve it before retrying.",
                 ) from exc
             session.refresh(upload)
 
