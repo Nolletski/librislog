@@ -708,13 +708,47 @@ def test_ebook_upload_checks_pdf_and_epub_signatures() -> None:
 
     epub_bytes = BytesIO()
     with zipfile.ZipFile(epub_bytes, "w") as archive:
-        archive.writestr("mimetype", "application/epub+zip")
+        archive.writestr(
+            "mimetype",
+            "application/epub+zip",
+            compress_type=zipfile.ZIP_STORED,
+        )
         archive.writestr("OEBPS/content.opf", "<package/>")
     epub_bytes.seek(0)
     epub = UploadFile(filename="valid.epub", file=epub_bytes)
     invalid_epub = UploadFile(filename="fake.epub", file=BytesIO(b"not a zip"))
+
+    compressed_mimetype_bytes = BytesIO()
+    with zipfile.ZipFile(compressed_mimetype_bytes, "w") as archive:
+        archive.writestr(
+            "mimetype",
+            "application/epub+zip",
+            compress_type=zipfile.ZIP_DEFLATED,
+        )
+    compressed_mimetype_bytes.seek(0)
+    compressed_mimetype = UploadFile(
+        filename="compressed.epub",
+        file=compressed_mimetype_bytes,
+    )
+
+    misplaced_mimetype_bytes = BytesIO()
+    with zipfile.ZipFile(misplaced_mimetype_bytes, "w") as archive:
+        archive.writestr("META-INF/container.xml", "<container/>")
+        archive.writestr(
+            "mimetype",
+            "application/epub+zip",
+            compress_type=zipfile.ZIP_STORED,
+        )
+    misplaced_mimetype_bytes.seek(0)
+    misplaced_mimetype = UploadFile(
+        filename="misplaced.epub",
+        file=misplaced_mimetype_bytes,
+    )
+
     assert _validate_ebook_file(epub, ".epub") is True
     assert _validate_ebook_file(invalid_epub, ".epub") is False
+    assert _validate_ebook_file(compressed_mimetype, ".epub") is False
+    assert _validate_ebook_file(misplaced_mimetype, ".epub") is False
 
 
 
