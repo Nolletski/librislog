@@ -34,6 +34,22 @@ def upgrade() -> None:
             "Reconcile those uploads manually before retrying the migration."
         )
 
+    duplicate_format = bind.execute(
+        sa.text(
+            "SELECT connection_id, librislog_book_id, file_format, COUNT(*) AS active_count "
+            "FROM calibre_web_upload "
+            "WHERE status IN ('queued', 'processing') "
+            "GROUP BY connection_id, librislog_book_id, file_format "
+            "HAVING COUNT(*) > 1 LIMIT 1"
+        )
+    ).first()
+    if duplicate_format is not None:
+        raise RuntimeError(
+            "Cannot add the active Calibre-Web book-format uniqueness index: "
+            "duplicate queued/processing formats already exist for a LibrisLog book. "
+            "Reconcile those uploads manually before retrying the migration."
+        )
+
     op.create_index(
         "uq_calibre_web_upload_active_filename",
         "calibre_web_upload",
@@ -42,9 +58,21 @@ def upgrade() -> None:
         sqlite_where=sa.text("status IN ('queued', 'processing')"),
         postgresql_where=sa.text("status IN ('queued', 'processing')"),
     )
+    op.create_index(
+        "uq_calibre_web_upload_active_book_format",
+        "calibre_web_upload",
+        ["connection_id", "librislog_book_id", "file_format"],
+        unique=True,
+        sqlite_where=sa.text("status IN ('queued', 'processing')"),
+        postgresql_where=sa.text("status IN ('queued', 'processing')"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "uq_calibre_web_upload_active_book_format",
+        table_name="calibre_web_upload",
+    )
     op.drop_index(
         "uq_calibre_web_upload_active_filename",
         table_name="calibre_web_upload",
