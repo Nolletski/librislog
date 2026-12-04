@@ -35,7 +35,7 @@
 	let linkExistingOpen = $state(false);
 	let message = $state<{ type: 'success' | 'error'; text: string } | null>(null);
 	let pollTimer: ReturnType<typeof setInterval> | null = null;
-	let hasActiveUpload = $derived(files.uploads.some((upload) => upload.status === 'queued' || upload.status === 'processing'));
+	let hasActiveUpload = $derived(files.uploads.some((upload) => upload.status === 'queued' || upload.status === 'processing' || upload.status === 'needs_match'));
 
 	function stopPolling() {
 		if (pollTimer !== null) {
