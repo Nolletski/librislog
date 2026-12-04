@@ -530,6 +530,73 @@ async def link_existing_calibre_book(
         raise HTTPException(status_code=409, detail="This Calibre-Web book is already linked.") from exc
 
     metadata_sync_error = None
+    try:
+        async with CalibreWebClient(connection, session) as client:
+            await _sync_metadata(client, session, book, link)
+        session.add(link)
+        session.commit()
+    except CalibreWebError as exc:
+        session.rollback()
+        metadata_sync_error = str(exc)
+
+    return BookLinkResponse(
+        linked=True,
+        calibre_book_id=body.calibre_book_id,
+        metadata_sync_error=metadata_sync_error,
+    )
+
+
+@router.post("/books/{book_id}/upload", response_model=UploadRead, status_code=202)
+async def upload_ebook(
+    book_id: int,
+    file: UploadFile = File(...),
+    replace_existing: bool = Form(False),
+    current_user: User = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> UploadRead:
+    assert current_user.id is not None
+    book = session.get(Book, book_id)
+    if book is None or book.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Book not found.")
+
+    # Treat both POSIX and Windows separators as path separators. The remote
+    # library should receive only a plain filename, never a client-supplied path.
+    supplied_filename = (file.filename or "").replace("\\", "/")
+    filename = Path(supplied_filename).name
+    extension = Path(filename).suffix.lower()
+    if not filename or len(filename) > 255 or extension not in ALLOWED_EBOOK_FORMATS:
+        raise HTTPException(status_code=415, detail="Only EPUB and PDF files are supported.")
+    file.file.seek(0, 2)
+    file_size = file.file.tell()
+    file.file.seek(0)
+    if file_size == 0:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+    if file_size > MAX_EBOOK_SIZE_BYTES:
+        raise HTTPException(status_code=413, detail="The ebook exceeds the 100 MB upload limit.")
+    if not _validate_ebook_file(file, extension):
+        raise HTTPException(status_code=415, detail="The file content does not match a valid EPUB or PDF.")
+
+    connection = _get_connection(session, current_user.id)
+    pending_same_name = session.exec(
+        select(CalibreWebUpload).where(
+            CalibreWebUpload.connection_id == connection.id,
+            CalibreWebUpload.filename == filename,
+            CalibreWebUpload.status.in_(["queued", "processing"]),
+        )
+    ).first()
+    if pending_same_name:
+        raise HTTPException(
+            status_code=409,
+            detail="An upload with this filename is still processing. Wait for it to finish before retrying.",
+        )
+
+    link = session.exec(
+        select(CalibreWebBookLink).where(
+            CalibreWebBookLink.connection_id == connection.id,
+            CalibreWebBookLink.librislog_book_id == book_id,
+        )
+    ).first()
+
     upload: CalibreWebUpload | None = None
     remote_accepted = False
     try:
@@ -541,6 +608,8 @@ async def link_existing_calibre_book(
                 for task in before_tasks
                 if task.get("task_id") is not None
             }
+
+            calibre_book_id = None
             if link:
                 existing_book = await client.get_book(link.calibre_book_id)
                 existing_formats = _book_formats(existing_book)
@@ -551,8 +620,6 @@ async def link_existing_calibre_book(
                         detail=f"This book already has a {file_format} format. Confirm replacement to overwrite it.",
                     )
                 calibre_book_id = link.calibre_book_id
-            else:
-                calibre_book_id = None
 
             # Commit a durable reservation before contacting CWNG. The partial
             # unique index protects this across workers and separate processes.
