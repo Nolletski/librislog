@@ -568,11 +568,32 @@ def test_active_calibre_web_upload_filename_is_unique_per_connection(session) ->
         CalibreWebUpload.filename == "same.epub",
     )).first()
     assert active is not None
+    active.status = "needs_match"
+    session.add(active)
+    session.commit()
+
+    # A completed ingest awaiting explicit matching still reserves its filename.
+    session.add(CalibreWebUpload(
+        connection_id=connection.id,
+        librislog_book_id=second_book.id,
+        filename="same.epub",
+        file_format="EPUB",
+        status="queued",
+    ))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+    active = session.exec(select(CalibreWebUpload).where(
+        CalibreWebUpload.connection_id == connection.id,
+        CalibreWebUpload.filename == "same.epub",
+    )).first()
+    assert active is not None
     active.status = "failed"
     session.add(active)
     session.commit()
 
-    # Terminal records do not reserve the filename; a later retry is allowed.
+    # Failed records do not reserve the filename; a later retry is allowed.
     session.add(CalibreWebUpload(
         connection_id=connection.id,
         librislog_book_id=second_book.id,
@@ -633,7 +654,26 @@ def test_active_calibre_web_upload_format_is_unique_per_book(session) -> None:
     first = session.exec(select(CalibreWebUpload).where(
         CalibreWebUpload.filename == "first.epub"
     )).one()
-    first.status = "failed"
+    first.status = "needs_match"
+    session.add(first)
+    session.commit()
+
+    # A completed ingest awaiting matching also reserves the book/format pair.
+    session.add(CalibreWebUpload(
+        connection_id=connection.id,
+        librislog_book_id=book.id,
+        filename="third-name.epub",
+        file_format="EPUB",
+        status="queued",
+    ))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+    first = session.exec(select(CalibreWebUpload).where(
+        CalibreWebUpload.filename == "first.epub"
+    )).one()
+    first.status = "completed"
     session.add(first)
     session.commit()
 
