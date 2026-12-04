@@ -20,6 +20,10 @@ available for review in the draft pull request. It has not been deployed.
 - Upload history records the filename, format, processing state, CWNG task ID
   (when found), and CWNG book ID after confirmation. Ebook bytes are not stored
   in the integration tables.
+- Database-level partial unique indexes reserve active uploads by CWNG
+  connection and filename, and allow only one active upload per LibrisLog book.
+  The reservation remains in place while an upload is queued, processing, or
+  awaiting explicit book matching; it is released after completion or failure.
 - EPUB and PDF uploads are limited to 100 MB, validated by file signature, and
   forwarded using a sanitized basename. Existing formats can only be replaced
   after the user explicitly confirms replacement.
@@ -112,9 +116,10 @@ stored CWNG credentials and session cookies undecryptable.
 
 - Validate the pinned DNS transport against the deployed runtime and
   reverse-proxy route before enabling a real CWNG connection.
-- Expand route-level authorization/isolation tests and concurrent-upload tests
-  around uploads and explicit mappings.
-- Run the full backend, frontend, CLI, and Playwright test suites on the branch.
+- Keep route-level authorization/isolation and database reservation tests
+  passing; add further concurrency coverage if the upload flow changes.
+- Require a green backend, frontend, CLI, and Playwright CI run on the latest
+  pull-request head before merge.
 - Validate a real connection, upload, task poll, explicit match, metadata sync,
   format replacement, and download against a non-production CWNG account.
 - Confirm the CWNG deployment has uploads enabled and the mapped account has
