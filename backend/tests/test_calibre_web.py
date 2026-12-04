@@ -715,3 +715,155 @@ def test_ebook_upload_checks_pdf_and_epub_signatures() -> None:
     invalid_epub = UploadFile(filename="fake.epub", file=BytesIO(b"not a zip"))
     assert _validate_ebook_file(epub, ".epub") is True
     assert _validate_ebook_file(invalid_epub, ".epub") is False
+
+
+
+def _valid_epub_bytes() -> bytes:
+    content = BytesIO()
+    with zipfile.ZipFile(content, "w") as archive:
+        archive.writestr(
+            "mimetype",
+            "application/epub+zip",
+            compress_type=zipfile.ZIP_STORED,
+        )
+        archive.writestr("META-INF/container.xml", "<container/>")
+    return content.getvalue()
+
+
+def test_uncertain_upload_transport_keeps_reservation_and_blocks_retry(
+    client, session, monkeypatch
+) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    book = Book(title="Uncertain upload", user_id=owner.id)
+    session.add_all([connection, book])
+    session.commit()
+    session.refresh(book)
+
+    upload_attempts = 0
+
+    class FakeCalibreWebClient:
+        def __init__(self, _connection, _session):
+            self.me = {"name": "Reader One"}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        def require_upload_permission(self):
+            pass
+
+        async def get_tasks(self):
+            return []
+
+        async def upload_new_book(self, _filename, _file):
+            nonlocal upload_attempts
+            upload_attempts += 1
+            raise CalibreWebError("Upload response timed out.") from httpx.ReadTimeout(
+                "simulated timeout"
+            )
+
+    monkeypatch.setattr(calibre_web_router, "CalibreWebClient", FakeCalibreWebClient)
+    payload = _valid_epub_bytes()
+
+    response = client.post(
+        f"/api/calibre-web/books/{book.id}/upload",
+        files={"file": ("uncertain.epub", payload, "application/epub+zip")},
+    )
+    assert response.status_code == 202, response.text
+    result = response.json()
+    assert result["status"] == "queued"
+    assert "may have reached Calibre-Web" in result["error_message"]
+
+    retry = client.post(
+        f"/api/calibre-web/books/{book.id}/upload",
+        files={"file": ("uncertain.epub", payload, "application/epub+zip")},
+    )
+    assert retry.status_code == 409, retry.text
+    assert upload_attempts == 1
+
+    stored = session.exec(
+        select(CalibreWebUpload).where(CalibreWebUpload.filename == "uncertain.epub")
+    ).one()
+    assert stored.status == "queued"
+
+
+def test_upload_task_lookup_timeout_can_be_reconciled_by_later_poll(
+    client, session, monkeypatch
+) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    book = Book(title="Recoverable upload", user_id=owner.id)
+    session.add_all([connection, book])
+    session.commit()
+    session.refresh(book)
+
+    task_reads = 0
+
+    class FakeCalibreWebClient:
+        def __init__(self, _connection, _session):
+            self.me = {"name": "Reader One"}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        def require_upload_permission(self):
+            pass
+
+        async def get_tasks(self):
+            nonlocal task_reads
+            task_reads += 1
+            if task_reads == 1:
+                return []
+            if task_reads == 2:
+                raise CalibreWebError("Task lookup timed out.") from httpx.ReadTimeout(
+                    "simulated timeout"
+                )
+            return [{
+                "task_id": "recovered-task",
+                "taskMessage": "Uploading recoverable.epub",
+                "user": "Reader One",
+                "stat": 2,
+            }]
+
+        async def upload_new_book(self, _filename, _file):
+            return {"queued": ["recoverable.epub"], "errors": []}
+
+    monkeypatch.setattr(calibre_web_router, "CalibreWebClient", FakeCalibreWebClient)
+    response = client.post(
+        f"/api/calibre-web/books/{book.id}/upload",
+        files={
+            "file": (
+                "recoverable.epub",
+                _valid_epub_bytes(),
+                "application/epub+zip",
+            )
+        },
+    )
+    assert response.status_code == 202, response.text
+    initial = response.json()
+    assert initial["status"] == "queued"
+    assert initial["calibre_task_id"] is None
+
+    poll = client.get(f"/api/calibre-web/uploads/{initial['id']}")
+    assert poll.status_code == 200, poll.text
+    recovered = poll.json()
+    assert recovered["status"] == "processing"
+    assert recovered["calibre_task_id"] == "recovered-task"
