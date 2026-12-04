@@ -527,6 +527,93 @@ def test_calibre_web_upload_route_reserves_and_tracks_upload(client, session, mo
     assert stored.status == "processing"
 
 
+def test_linked_book_format_replacement_requires_confirmation_and_attaches_to_same_book(
+    client, session, monkeypatch
+) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    book = Book(title="Already linked", user_id=owner.id)
+    session.add_all([connection, book])
+    session.commit()
+    session.refresh(connection)
+    session.refresh(book)
+    assert connection.id is not None and book.id is not None
+    session.add(CalibreWebBookLink(
+        connection_id=connection.id,
+        librislog_book_id=book.id,
+        calibre_book_id=42,
+    ))
+    session.commit()
+
+    format_uploads: list[tuple[int, str]] = []
+
+    class FakeCalibreWebClient:
+        def __init__(self, _connection, _session):
+            self.me = {"name": "Reader One"}
+            self.task_reads = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        def require_upload_permission(self):
+            pass
+
+        async def get_book(self, calibre_book_id):
+            assert calibre_book_id == 42
+            return {"formats": [{"format": "PDF"}]}
+
+        async def get_tasks(self):
+            self.task_reads += 1
+            if self.task_reads == 1:
+                return []
+            return [{
+                "task_id": "format-task-1",
+                "taskMessage": "Uploading replacement.pdf",
+                "user": "Reader One",
+                "stat": 2,
+            }]
+
+        async def add_book_format(self, calibre_book_id, filename, _file):
+            format_uploads.append((calibre_book_id, filename))
+            return {"queued": filename}
+
+        async def upload_new_book(self, *_args):
+            raise AssertionError("A linked book must receive a format attachment, not a new-book upload.")
+
+    monkeypatch.setattr(calibre_web_router, "CalibreWebClient", FakeCalibreWebClient)
+
+    refused = client.post(
+        f"/api/calibre-web/books/{book.id}/upload",
+        files={"file": ("replacement.pdf", b"%PDF-1.7 replacement", "application/pdf")},
+    )
+    assert refused.status_code == 409, refused.text
+    assert format_uploads == []
+    assert session.exec(
+        select(CalibreWebUpload).where(CalibreWebUpload.librislog_book_id == book.id)
+    ).first() is None
+
+    accepted = client.post(
+        f"/api/calibre-web/books/{book.id}/upload",
+        data={"replace_existing": "true"},
+        files={"file": ("replacement.pdf", b"%PDF-1.7 replacement", "application/pdf")},
+    )
+    assert accepted.status_code == 202, accepted.text
+    payload = accepted.json()
+    assert payload["status"] == "processing"
+    assert payload["calibre_task_id"] == "format-task-1"
+    assert payload["calibre_book_id"] == 42
+    assert format_uploads == [(42, "replacement.pdf")]
+
+
 def test_active_calibre_web_upload_filename_is_unique_per_connection(session) -> None:
     owner = User(
         firstname="Test",
