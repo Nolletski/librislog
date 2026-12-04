@@ -551,8 +551,8 @@ class CalibreWebUpload(SQLModel, table=True):
             "connection_id",
             "filename",
             unique=True,
-            sqlite_where=sa.text("status IN ('queued', 'processing')"),
-            postgresql_where=sa.text("status IN ('queued', 'processing')"),
+            sqlite_where=sa.text("status IN ('queued', 'processing', 'needs_match')"),
+            postgresql_where=sa.text("status IN ('queued', 'processing', 'needs_match')"),
         ),
         sa.Index(
             "uq_calibre_web_upload_active_book_format",
@@ -560,8 +560,8 @@ class CalibreWebUpload(SQLModel, table=True):
             "librislog_book_id",
             "file_format",
             unique=True,
-            sqlite_where=sa.text("status IN ('queued', 'processing')"),
-            postgresql_where=sa.text("status IN ('queued', 'processing')"),
+            sqlite_where=sa.text("status IN ('queued', 'processing', 'needs_match')"),
+            postgresql_where=sa.text("status IN ('queued', 'processing', 'needs_match')"),
         ),
     )
 
