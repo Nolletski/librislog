@@ -608,7 +608,7 @@ def test_only_one_active_calibre_web_upload_is_allowed_per_book(session) -> None
     owner = User(
         firstname="Test",
         lastname="Reader",
-        email="calibre-upload-format-index@example.com",
+        email="calibre-upload-book-index@example.com",
         hashed_password="test-hash",
     )
     session.add(owner)
@@ -658,7 +658,7 @@ def test_only_one_active_calibre_web_upload_is_allowed_per_book(session) -> None
     session.add(first)
     session.commit()
 
-    # A completed ingest awaiting matching also reserves the book/format pair.
+    # A completed ingest awaiting matching reserves the whole local book until it is resolved.
     session.add(CalibreWebUpload(
         connection_id=connection.id,
         librislog_book_id=book.id,
