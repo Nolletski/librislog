@@ -218,9 +218,24 @@ def _validate_ebook_file(file: UploadFile, extension: str) -> bool:
             return file.file.read(5) == b"%PDF-"
         if extension == ".epub":
             with zipfile.ZipFile(file.file) as archive:
-                if "mimetype" not in archive.namelist():
+                # EPUB requires the mimetype entry to be first, uncompressed,
+                # and exactly the fixed media-type string. Check its declared
+                # size before reading so a crafted ZIP entry cannot expand into
+                # an unbounded allocation during validation.
+                entries = archive.infolist()
+                if not entries:
                     return False
-                return archive.read("mimetype") == b"application/epub+zip"
+                mimetype = entries[0]
+                expected = b"application/epub+zip"
+                if (
+                    mimetype.filename != "mimetype"
+                    or mimetype.compress_type != zipfile.ZIP_STORED
+                    or mimetype.file_size != len(expected)
+                    or mimetype.flag_bits & 0x1
+                ):
+                    return False
+                with archive.open(mimetype) as stream:
+                    return stream.read(len(expected) + 1) == expected
         return False
     except (OSError, zipfile.BadZipFile, RuntimeError):
         return False
