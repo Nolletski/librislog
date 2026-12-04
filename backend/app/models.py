@@ -554,6 +554,15 @@ class CalibreWebUpload(SQLModel, table=True):
             sqlite_where=sa.text("status IN ('queued', 'processing')"),
             postgresql_where=sa.text("status IN ('queued', 'processing')"),
         ),
+        sa.Index(
+            "uq_calibre_web_upload_active_book_format",
+            "connection_id",
+            "librislog_book_id",
+            "file_format",
+            unique=True,
+            sqlite_where=sa.text("status IN ('queued', 'processing')"),
+            postgresql_where=sa.text("status IN ('queued', 'processing')"),
+        ),
     )
 
     id: Optional[int] = Field(default=None, primary_key=True)
