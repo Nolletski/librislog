@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from app.auth import decrypt_api_key, encrypt_api_key
+from app.routers import calibre_web as calibre_web_router
 from app.models import Book, CalibreWebConnection, CalibreWebUpload, User
 from sqlmodel import select
 from app.routers.calibre_web import (
@@ -395,6 +396,115 @@ def test_calibre_web_upload_and_book_routes_are_user_scoped(client, session, cre
     client.headers["X-API-Key"] = other_key
     assert client.get(f"/api/calibre-web/books/{owner_book.id}/files").status_code == 404
     assert client.get(f"/api/calibre-web/uploads/{upload.id}").status_code == 404
+
+
+def test_existing_calibre_web_book_link_route_succeeds(client, session, monkeypatch) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    book = Book(title="Linked book", user_id=owner.id)
+    session.add_all([connection, book])
+    session.commit()
+    session.refresh(book)
+
+    class FakeCalibreWebClient:
+        def __init__(self, _connection, _session):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        async def get_book(self, _book_id):
+            return {"identifiers": [], "custom_columns": []}
+
+        def require_edit_permission(self):
+            pass
+
+        async def update_book_metadata(self, _book_id, _metadata):
+            return {}
+
+    monkeypatch.setattr(calibre_web_router, "CalibreWebClient", FakeCalibreWebClient)
+    response = client.post(
+        f"/api/calibre-web/books/{book.id}/link",
+        json={"calibre_book_id": 42, "library_id": "default"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["linked"] is True
+    assert response.json()["calibre_book_id"] == 42
+
+
+def test_calibre_web_upload_route_reserves_and_tracks_upload(client, session, monkeypatch) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    book = Book(title="Upload book", user_id=owner.id)
+    session.add_all([connection, book])
+    session.commit()
+    session.refresh(book)
+
+    class FakeCalibreWebClient:
+        def __init__(self, _connection, _session):
+            self.me = {"name": "Reader One"}
+            self.task_reads = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        def require_upload_permission(self):
+            pass
+
+        async def get_tasks(self):
+            self.task_reads += 1
+            if self.task_reads == 1:
+                return []
+            return [{
+                "task_id": "task-1",
+                "taskMessage": "Uploading sample.epub",
+                "user": "Reader One",
+                "stat": 3,
+            }]
+
+        async def upload_new_book(self, _filename, _file):
+            return {"queued": ["sample.epub"], "errors": []}
+
+    monkeypatch.setattr(calibre_web_router, "CalibreWebClient", FakeCalibreWebClient)
+    content = BytesIO()
+    with zipfile.ZipFile(content, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        archive.writestr("META-INF/container.xml", "<container/>")
+    content.seek(0)
+
+    response = client.post(
+        f"/api/calibre-web/books/{book.id}/upload",
+        files={"file": ("sample.epub", content.getvalue(), "application/epub+zip")},
+    )
+    assert response.status_code == 202, response.text
+    payload = response.json()
+    assert payload["filename"] == "sample.epub"
+    assert payload["calibre_task_id"] == "task-1"
+    assert payload["status"] == "needs_match"
+
+    stored = session.exec(
+        select(CalibreWebUpload).where(CalibreWebUpload.filename == "sample.epub")
+    ).first()
+    assert stored is not None
+    assert stored.status == "needs_match"
 
 
 def test_active_calibre_web_upload_filename_is_unique_per_connection(session) -> None:
