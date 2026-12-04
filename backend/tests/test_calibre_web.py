@@ -12,7 +12,7 @@ import pytest
 
 from app.auth import decrypt_api_key, encrypt_api_key
 from app.routers import calibre_web as calibre_web_router
-from app.models import Book, CalibreWebConnection, CalibreWebUpload, User
+from app.models import Book, CalibreWebBookLink, CalibreWebConnection, CalibreWebUpload, User
 from sqlmodel import select
 from app.routers.calibre_web import (
     _apply_task_status,
