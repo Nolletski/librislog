@@ -583,6 +583,70 @@ def test_active_calibre_web_upload_filename_is_unique_per_connection(session) ->
     session.commit()
 
 
+def test_active_calibre_web_upload_format_is_unique_per_book(session) -> None:
+    owner = User(
+        firstname="Test",
+        lastname="Reader",
+        email="calibre-upload-format-index@example.com",
+        hashed_password="test-hash",
+    )
+    session.add(owner)
+    session.commit()
+    session.refresh(owner)
+    assert owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    book = Book(title="Format reservation", user_id=owner.id)
+    session.add_all([connection, book])
+    session.commit()
+    session.refresh(connection)
+    session.refresh(book)
+    assert connection.id is not None and book.id is not None
+
+    first = CalibreWebUpload(
+        connection_id=connection.id,
+        librislog_book_id=book.id,
+        filename="first.epub",
+        file_format="EPUB",
+        status="queued",
+    )
+    session.add(first)
+    session.commit()
+
+    from sqlalchemy.exc import IntegrityError
+
+    session.add(CalibreWebUpload(
+        connection_id=connection.id,
+        librislog_book_id=book.id,
+        filename="different-name.epub",
+        file_format="EPUB",
+        status="processing",
+    ))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+
+    first = session.exec(select(CalibreWebUpload).where(
+        CalibreWebUpload.filename == "first.epub"
+    )).one()
+    first.status = "failed"
+    session.add(first)
+    session.commit()
+
+    session.add(CalibreWebUpload(
+        connection_id=connection.id,
+        librislog_book_id=book.id,
+        filename="different-name.epub",
+        file_format="EPUB",
+        status="queued",
+    ))
+    session.commit()
+
+
 def test_ebook_upload_checks_pdf_and_epub_signatures() -> None:
     pdf = UploadFile(filename="valid.pdf", file=BytesIO(b"%PDF-1.7 sample"))
     invalid_pdf = UploadFile(filename="fake.pdf", file=BytesIO(b"not a pdf"))
