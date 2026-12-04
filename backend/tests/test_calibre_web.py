@@ -604,7 +604,7 @@ def test_active_calibre_web_upload_filename_is_unique_per_connection(session) ->
     session.commit()
 
 
-def test_active_calibre_web_upload_format_is_unique_per_book(session) -> None:
+def test_only_one_active_calibre_web_upload_is_allowed_per_book(session) -> None:
     owner = User(
         firstname="Test",
         lastname="Reader",
@@ -643,8 +643,8 @@ def test_active_calibre_web_upload_format_is_unique_per_book(session) -> None:
     session.add(CalibreWebUpload(
         connection_id=connection.id,
         librislog_book_id=book.id,
-        filename="different-name.epub",
-        file_format="EPUB",
+        filename="different-name.pdf",
+        file_format="PDF",
         status="processing",
     ))
     with pytest.raises(IntegrityError):
@@ -662,8 +662,8 @@ def test_active_calibre_web_upload_format_is_unique_per_book(session) -> None:
     session.add(CalibreWebUpload(
         connection_id=connection.id,
         librislog_book_id=book.id,
-        filename="third-name.epub",
-        file_format="EPUB",
+        filename="third-name.pdf",
+        file_format="PDF",
         status="queued",
     ))
     with pytest.raises(IntegrityError):
@@ -680,8 +680,8 @@ def test_active_calibre_web_upload_format_is_unique_per_book(session) -> None:
     session.add(CalibreWebUpload(
         connection_id=connection.id,
         librislog_book_id=book.id,
-        filename="different-name.epub",
-        file_format="EPUB",
+        filename="different-name.pdf",
+        file_format="PDF",
         status="queued",
     ))
     session.commit()
