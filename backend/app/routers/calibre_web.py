@@ -581,7 +581,7 @@ async def upload_ebook(
         select(CalibreWebUpload).where(
             CalibreWebUpload.connection_id == connection.id,
             CalibreWebUpload.filename == filename,
-            CalibreWebUpload.status.in_(["queued", "processing"]),
+            CalibreWebUpload.status.in_(["queued", "processing", "needs_match"]),
         )
     ).first()
     if pending_same_name:
