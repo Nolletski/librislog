@@ -627,7 +627,7 @@
       "koboNotSelected": "Not selected",
       "koboNotReady": "Kobo setup is not complete.",
       "koboSetup": "Set up the Kobo shelf",
-      "koboSetupConfirm": "This will create a private Kobo shelf, turn off Kobo sync for other ordinary shelves, and enable selected-shelf sync for this CWNG account. On the next Kobo sync, books outside the Kobo shelf will leave the server-synced catalogue. The books and ebook files remain in LibrisLog and CWNG. This does not guarantee that already downloaded local copies are removed from the device. Continue?",
+      "koboSetupConfirm": "This will clear the current Kobo shelf selection, create or reuse a private Kobo shelf, turn off Kobo sync for other ordinary shelves, and enable selected-shelf sync for this CWNG account. On the next Kobo sync, books outside the Kobo shelf will leave the server-synced catalogue. The books and ebook files remain in LibrisLog and CWNG. This does not guarantee that already downloaded local copies are removed from the device. Continue?",
       "koboSetupSuccess": "Kobo is configured. Select books here; the Kobo will update the next time it syncs.",
       "koboSetupFailed": "Could not configure Kobo synchronization.",
       "koboAdded": "Book added to the Kobo selection. It will be available after the next Kobo sync.",
