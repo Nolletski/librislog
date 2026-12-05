@@ -22,7 +22,12 @@ def upgrade() -> None:
         "calibre_web_connection",
         sa.Column("kobo_shelf_id", sa.Integer(), nullable=True),
     )
+    op.add_column(
+        "calibre_web_connection",
+        sa.Column("kobo_setup_completed", sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
 
 
 def downgrade() -> None:
+    op.drop_column("calibre_web_connection", "kobo_setup_completed")
     op.drop_column("calibre_web_connection", "kobo_shelf_id")
