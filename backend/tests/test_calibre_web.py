@@ -1145,6 +1145,7 @@ def test_removing_book_from_kobo_only_removes_shelf_membership(
         username="reader",
         password_encrypted=encrypt_api_key("secret"),
         kobo_shelf_id=7,
+        kobo_setup_completed=True,
     )
     book = Book(title="Keep this book", user_id=owner.id)
     session.add_all([connection, book])
@@ -1292,7 +1293,9 @@ def test_kobo_setup_marks_one_shelf_and_enables_selected_shelf_mode(
     assert response.status_code == 200, response.text
     assert response.json()["ready"] is True
     assert response.json()["shelf_id"] == 7
+    session.refresh(connection)
     assert connection.kobo_shelf_id == 7
+    assert connection.kobo_setup_completed is True
     assert instances[0].updated_shelves == [(8, {"kobo_sync": False})]
     assert instances[0].removed_books == [(7, 42)]
     assert instances[0].shelf_book_ids == []
