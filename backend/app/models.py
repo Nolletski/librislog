@@ -495,6 +495,9 @@ class CalibreWebConnection(SQLModel, table=True):
         default=None,
         sa_column=Column(sa.Text, nullable=True),
     )
+    # Stable reference to the private CWNG shelf managed by LibrisLog for Kobo.
+    # This never identifies or mutates a Kobo pairing token.
+    kobo_shelf_id: Optional[int] = Field(default=None)
     is_enabled: bool = Field(default=True, nullable=False)
     last_verified_at: Optional[datetime] = Field(
         default=None,
