@@ -63,10 +63,15 @@
 		loading = true;
 		try {
 			files = await api.calibreWeb.bookFiles(bookId);
-			[koboStatus, koboSelection] = await Promise.all([
-				api.calibreWeb.koboStatus(),
-				api.calibreWeb.koboSelection(bookId)
-			]);
+			if (files.configured) {
+				[koboStatus, koboSelection] = await Promise.all([
+					api.calibreWeb.koboStatus(),
+					api.calibreWeb.koboSelection(bookId)
+				]);
+			} else {
+				koboStatus = null;
+				koboSelection = null;
+			}
 			if (files.remote_error) {
 				message = { type: 'error', text: files.remote_error };
 			}
@@ -320,9 +325,6 @@
 			>
 				{$_('profile.calibreWeb.linkExisting')}
 			</button>
-		{/if}
-				{/each}
-			</div>
 		{/if}
 		{#if files.linked}
 			<div class="flex flex-wrap items-center justify-end gap-2">
