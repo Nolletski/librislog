@@ -1067,6 +1067,19 @@ async def setup_kobo_sync(
             if not shelf.get("kobo_sync"):
                 raise CalibreWebError("CWNG did not enable Kobo synchronization for the Kobo shelf.")
 
+            # Reusing a pre-existing shelf must not silently carry its old
+            # contents into the new Kobo selection. Remove memberships only;
+            # never call a book/file deletion endpoint.
+            existing_book_ids = await client.get_shelf_book_ids(int(shelf["id"]))
+            if len(existing_book_ids) > 100:
+                raise CalibreWebError(
+                    "The existing Kobo shelf contains more than 100 books. To avoid a long or partial cleanup, empty it first and retry setup."
+                )
+            for calibre_book_id in existing_book_ids:
+                await client.remove_book_from_shelf(int(shelf["id"]), calibre_book_id)
+            if await client.get_shelf_book_ids(int(shelf["id"])):
+                raise CalibreWebError("CWNG did not confirm that the Kobo shelf is empty.")
+
             # The user explicitly chose an empty start. Clear other ordinary
             # shelf marks so they cannot silently keep feeding the Kobo.
             for other in shelves:
