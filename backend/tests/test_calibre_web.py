@@ -1210,3 +1210,75 @@ def test_removing_book_from_kobo_only_removes_shelf_membership(
         select(CalibreWebBookLink).where(CalibreWebBookLink.librislog_book_id == book.id)
     ).first() is not None
     assert session.get(CalibreWebConnection, connection.id) is not None
+
+def test_kobo_setup_marks_one_shelf_and_enables_selected_shelf_mode(
+    client, session, monkeypatch
+) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    session.add(connection)
+    session.commit()
+    session.refresh(connection)
+    assert connection.id is not None
+
+    class FakeCalibreWebClient:
+        def __init__(self, _connection, _session):
+            self.me = {
+                "features": {
+                    "kobo_sync": True,
+                    "kobo_sync_magic_shelves": False,
+                }
+            }
+            self.account = {"kobo_only_shelves_sync": False}
+            self.shelves = [
+                {"id": 7, "name": "Kobo", "is_owner": True, "is_public": False, "kobo_sync": True},
+                {"id": 8, "name": "Old shelf", "is_owner": True, "is_public": False, "kobo_sync": True},
+            ]
+            self.updated_shelves: list[tuple[int, dict]] = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def list_shelves(self):
+            return self.shelves
+
+        async def get_account(self):
+            return self.account
+
+        async def update_shelf(self, shelf_id, payload):
+            self.updated_shelves.append((shelf_id, payload))
+            shelf = next(item for item in self.shelves if item["id"] == shelf_id)
+            shelf.update(payload)
+            return shelf
+
+        async def update_account_profile(self, payload):
+            self.account.update(payload)
+            return self.account
+
+    instances: list[FakeCalibreWebClient] = []
+
+    def fake_client(*args):
+        instance = FakeCalibreWebClient(*args)
+        instances.append(instance)
+        return instance
+
+    monkeypatch.setattr(calibre_web_router, "CalibreWebClient", fake_client)
+    response = client.post(
+        "/api/calibre-web/kobo/setup",
+        json={"confirm_empty_selection": True},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["ready"] is True
+    assert response.json()["shelf_id"] == 7
+    assert connection.kobo_shelf_id == 7
+    assert instances[0].updated_shelves == [(8, {"kobo_sync": False})]
+    assert instances[0].account["kobo_only_shelves_sync"] is True
