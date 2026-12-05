@@ -463,6 +463,24 @@ class CalibreWebClient:
             raise CalibreWebError("Could not update the Kobo shelf in Calibre-Web.")
         return self._json_object(response)
 
+    async def get_shelf_book_ids(self, shelf_id: int) -> list[int]:
+        """Return every book id on a shelf using CWNG's bounded select-all API."""
+        response = await self._request(
+            "GET",
+            f"api/v1/shelves/{shelf_id}",
+            params={"select_all": "true"},
+        )
+        if response.status_code != 200:
+            raise CalibreWebError("Could not read the Kobo shelf contents in Calibre-Web.")
+        payload = self._json_object(response)
+        ids = payload.get("ids", [])
+        if not isinstance(ids, list):
+            raise CalibreWebError("Calibre-Web returned an invalid Kobo shelf membership list.")
+        try:
+            return [int(value) for value in ids]
+        except (TypeError, ValueError) as exc:
+            raise CalibreWebError("Calibre-Web returned an invalid Kobo shelf book id.") from exc
+
     async def get_book_shelves(self, calibre_book_id: int) -> set[int]:
         response = await self._request("GET", f"api/v1/books/{calibre_book_id}/shelves")
         if response.status_code != 200:
