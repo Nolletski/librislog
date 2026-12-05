@@ -946,12 +946,19 @@ async def _kobo_status(client: CalibreWebClient, connection: CalibreWebConnectio
     smart_shelf_sync_enabled = bool(features.get("kobo_sync_magic_shelves"))
     selected_shelf_sync = bool(account.get("kobo_only_shelves_sync"))
     shelf_kobo_sync = bool(shelf and shelf.get("kobo_sync"))
+    other_marked_shelves = [
+        item for item in shelves
+        if item.get("is_owner") is True
+        and item.get("kobo_sync") is True
+        and (shelf is None or item.get("id") != shelf.get("id"))
+    ]
     ready = bool(
         kobo_enabled
         and not smart_shelf_sync_enabled
         and selected_shelf_sync
         and shelf
         and shelf_kobo_sync
+        and not other_marked_shelves
     )
 
     message = None
@@ -965,6 +972,8 @@ async def _kobo_status(client: CalibreWebClient, connection: CalibreWebConnectio
         message = "The Kobo shelf is not marked for Kobo synchronization."
     elif not selected_shelf_sync:
         message = "Selected-shelf synchronization is not enabled for this CWNG account."
+    elif other_marked_shelves:
+        message = "Other CWNG shelves are also selected for Kobo sync. Run the LibrisLog setup again to make the Kobo shelf the only selected shelf."
 
     return {
         "configured": True,
