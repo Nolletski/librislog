@@ -928,6 +928,28 @@ export const api = {
 			});
 		},
 
+		koboStatus(): Promise<CalibreWebKoboStatus> {
+			return request<CalibreWebKoboStatus>('/calibre-web/kobo/status');
+		},
+
+		setupKobo(): Promise<CalibreWebKoboStatus> {
+			return request<CalibreWebKoboStatus>('/calibre-web/kobo/setup', {
+				method: 'POST',
+				body: JSON.stringify({ confirm_empty_selection: true })
+			});
+		},
+
+		koboSelection(bookId: number): Promise<CalibreWebKoboSelection> {
+			return request<CalibreWebKoboSelection>(`/calibre-web/books/${bookId}/kobo-selection`);
+		},
+
+		setKoboSelection(bookId: number, selected: boolean): Promise<CalibreWebKoboSelection> {
+			return request<CalibreWebKoboSelection>(`/calibre-web/books/${bookId}/kobo-selection`, {
+				method: 'PUT',
+				body: JSON.stringify({ selected })
+			});
+		},
+
 		syncMetadata(bookId: number): Promise<{ synced: boolean; message?: string | null }> {
 			return request<{ synced: boolean; message?: string | null }>(`/calibre-web/books/${bookId}/sync-metadata`, {
 				method: 'POST'
