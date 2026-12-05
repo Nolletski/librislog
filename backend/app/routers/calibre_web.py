@@ -149,11 +149,12 @@ def _task_for_upload(
     filename: str,
     display_name: str | None = None,
 ) -> dict | None:
-    """Return a task only when the available evidence identifies one candidate.
+    """Identify one newly-created task belonging to the authenticated user.
 
-    CWNG does not return a task ID from its upload endpoint. Matching on a
-    display name and filename is therefore heuristic; ambiguity must never be
-    resolved by taking the first task in the list.
+    Prefer a filename match when CWNG includes it in taskMessage. Some CWNG
+    versions only expose a generic message (for example, "Upload done,
+    processing, please wait..."), so a unique new task for the same user is a
+    safe fallback. Never guess when either matching strategy is ambiguous.
     """
     # Without the authenticated CWNG display name, task ownership cannot be
     # established. Fail closed rather than risk attaching another user's task.
@@ -161,21 +162,34 @@ def _task_for_upload(
         return None
 
     escaped_filename = html.escape(filename)
-    candidates = []
+    new_user_tasks = []
+    filename_matches = []
     for task in tasks:
         task_id = str(task.get("task_id", ""))
-        message = str(task.get("taskMessage") or "")
+        if not task_id or task_id in before_ids:
+            continue
+
         # CWNG escapes task owners for safe HTML rendering; compare the decoded
         # display name returned by /api/v1/auth/me so names containing &, <, etc.
         # still correlate without weakening the exact-user check.
         task_user = html.unescape(str(task.get("user") or ""))
         if not task_user or task_user != display_name:
             continue
-        if task_id and task_id not in before_ids and (
-            filename in message or escaped_filename in message
-        ):
-            candidates.append(task)
-    return candidates[0] if len(candidates) == 1 else None
+
+        new_user_tasks.append(task)
+        message = str(task.get("taskMessage") or "")
+        if filename in message or escaped_filename in message:
+            filename_matches.append(task)
+
+    # A unique filename match is the strongest available correlation signal.
+    if len(filename_matches) == 1:
+        return filename_matches[0]
+    if filename_matches:
+        return None
+
+    # CWNG may omit the filename from taskMessage. Fall back only when exactly
+    # one new task belongs to this authenticated user.
+    return new_user_tasks[0] if len(new_user_tasks) == 1 else None
 
 
 def _apply_task_status(upload: CalibreWebUpload, task: dict) -> None:
