@@ -1083,9 +1083,9 @@ def test_cw_client_kobo_api_uses_account_and_shelf_routes(monkeypatch: pytest.Mo
             assert request.headers.get("x-csrftoken") == "csrf-test-token"
             assert json.loads(request.content.decode("utf-8")) == {"kobo_only_shelves_sync": True}
             return httpx.Response(200, json={"kobo_only_shelves_sync": True})
-        if path.endswith("/shelves") and request.method == "GET":
+        if path == "/api/v1/shelves" and request.method == "GET":
             return httpx.Response(200, json={"items": []})
-        if path.endswith("/shelves") and request.method == "POST":
+        if path == "/api/v1/shelves" and request.method == "POST":
             assert request.headers.get("x-csrftoken") == "csrf-test-token"
             assert json.loads(request.content.decode("utf-8")) == {
                 "name": "Kobo", "is_public": False, "kobo_sync": True
