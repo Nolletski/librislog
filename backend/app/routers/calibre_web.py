@@ -400,10 +400,19 @@ async def configure_connection(
             password_encrypted=encrypt_api_key(body.password),
         )
     else:
+        identity_changed = (
+            connection.base_url.rstrip("/") != base_url.rstrip("/")
+            or connection.username != body.username.strip()
+        )
         connection.base_url = base_url
         connection.username = body.username.strip()
         connection.password_encrypted = encrypt_api_key(body.password)
         connection.session_cookie_encrypted = None
+        if identity_changed:
+            # A shelf id is only meaningful inside the CWNG account that owns
+            # it. Never carry the previous account's Kobo setup across logins.
+            connection.kobo_shelf_id = None
+            connection.kobo_setup_completed = False
         connection.is_enabled = True
         connection.updated_at = datetime.now(timezone.utc)
 
