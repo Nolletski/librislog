@@ -732,7 +732,7 @@ export interface CalibreWebKoboStatus {
 	smart_shelf_sync_enabled: boolean;
 	selected_shelf_sync: boolean;
 	shelf_exists: boolean;
-	shelf_empty: boolean;
+	setup_completed: boolean;
 	shelf_id: number | null;
 	shelf_name: string | null;
 	shelf_kobo_sync: boolean;
