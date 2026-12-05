@@ -6,6 +6,8 @@
 		Book,
 		CalibreWebBookCandidate,
 		CalibreWebBookFiles,
+		CalibreWebKoboStatus,
+		CalibreWebKoboSelection,
 		CalibreWebUpload
 	} from '#lib/types.js';
 
@@ -22,6 +24,10 @@
 	});
 	let loading = $state(false);
 	let uploading = $state(false);
+	let koboStatus = $state<CalibreWebKoboStatus | null>(null);
+	let koboSelection = $state<CalibreWebKoboSelection | null>(null);
+	let settingUpKobo = $state(false);
+	let changingKoboSelection = $state(false);
 	let searching = $state(false);
 	let matching = $state(false);
 	let syncingMetadata = $state(false);
@@ -36,6 +42,7 @@
 	let message = $state<{ type: 'success' | 'error'; text: string } | null>(null);
 	let pollTimer: ReturnType<typeof setInterval> | null = null;
 	let hasActiveUpload = $derived(files.uploads.some((upload) => upload.status === 'queued' || upload.status === 'processing' || upload.status === 'needs_match'));
+	let hasKoboFormat = $derived(files.formats.some((format) => ['EPUB', 'PDF'].includes(format.format.toUpperCase())));
 
 	function stopPolling() {
 		if (pollTimer !== null) {
@@ -56,6 +63,10 @@
 		loading = true;
 		try {
 			files = await api.calibreWeb.bookFiles(bookId);
+			[koboStatus, koboSelection] = await Promise.all([
+				api.calibreWeb.koboStatus(),
+				api.calibreWeb.koboSelection(bookId)
+			]);
 			if (files.remote_error) {
 				message = { type: 'error', text: files.remote_error };
 			}
@@ -195,6 +206,40 @@
 		}
 	}
 
+	async function setupKobo() {
+		if (!window.confirm($_('profile.calibreWeb.koboSetupConfirm'))) return;
+		settingUpKobo = true;
+		message = null;
+		try {
+			koboStatus = await api.calibreWeb.setupKobo();
+			await load(book.id);
+			message = { type: 'success', text: $_('profile.calibreWeb.koboSetupSuccess') };
+		} catch (error) {
+			message = { type: 'error', text: error instanceof Error ? error.message : $_('profile.calibreWeb.koboSetupFailed') };
+		} finally {
+			settingUpKobo = false;
+		}
+	}
+
+	async function toggleKoboSelection() {
+		if (!koboSelection?.ready || !files.linked || !hasKoboFormat || changingKoboSelection) return;
+		changingKoboSelection = true;
+		message = null;
+		try {
+			koboSelection = await api.calibreWeb.setKoboSelection(book.id, !koboSelection.selected);
+			message = {
+				type: 'success',
+				text: koboSelection.selected
+					? $_('profile.calibreWeb.koboAdded')
+					: $_('profile.calibreWeb.koboRemoved')
+			};
+		} catch (error) {
+			message = { type: 'error', text: error instanceof Error ? error.message : $_('profile.calibreWeb.koboUpdateFailed') };
+		} finally {
+			changingKoboSelection = false;
+		}
+	}
+
 	async function syncMetadata() {
 		syncingMetadata = true;
 		message = null;
@@ -276,28 +321,59 @@
 				{$_('profile.calibreWeb.linkExisting')}
 			</button>
 		{/if}
-		{#if files.formats.length > 0}
-			<div class="flex flex-wrap gap-2">
-				{#each files.formats as format (format.format)}
-					<a class="btn btn-outline btn-xs" href={format.download_url} target="_blank" rel="noopener noreferrer">
-						{$_('profile.calibreWeb.download')} {format.format}
-					</a>
-					{#if format.read_url}
-						<a class="btn btn-ghost btn-xs" href={format.read_url} target="_blank" rel="noopener noreferrer">
-						{$_('profile.calibreWeb.read')} {format.format}
-						</a>
-					{/if}
 				{/each}
 			</div>
 		{/if}
-		{#if files.linked && files.calibre_book_id !== null}
-			<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-base-200/50 p-2 text-xs">
-				<span>{$_('profile.calibreWeb.linkedBook')}: <strong>{files.calibre_book_id}</strong></span>
+		{#if files.linked}
+			<div class="flex flex-wrap items-center justify-end gap-2">
 				<button type="button" class="btn btn-outline btn-xs" onclick={syncMetadata} disabled={syncingMetadata}>
 					{syncingMetadata ? $_('common.saving') : $_('profile.calibreWeb.syncMetadata')}
 				</button>
 			</div>
 		{/if}
+		<div class="rounded-lg border border-base-200 p-3 flex flex-col gap-2">
+			<div class="flex items-center justify-between gap-2">
+				<p class="text-sm font-semibold">{$_('profile.calibreWeb.koboTitle')}</p>
+				{#if koboStatus?.ready && koboSelection?.selected}
+					<span class="badge badge-success badge-sm">{$_('profile.calibreWeb.koboSelected')}</span>
+				{:else if koboStatus?.ready && files.linked}
+					<span class="badge badge-ghost badge-sm">{$_('profile.calibreWeb.koboNotSelected')}</span>
+				{/if}
+			</div>
+			{#if !koboStatus}
+				<p class="text-xs text-base-content/60">{$_('common.loading')}</p>
+			{:else if !koboStatus.ready}
+				<p class="text-xs text-base-content/70">{koboStatus.message ?? $_('profile.calibreWeb.koboNotReady')}</p>
+				<button
+					type="button"
+					class="btn btn-outline btn-sm self-start"
+					onclick={setupKobo}
+					disabled={settingUpKobo || !koboStatus.kobo_enabled || koboStatus.smart_shelf_sync_enabled}
+				>
+					{settingUpKobo ? $_('common.saving') : $_('profile.calibreWeb.koboSetup')}
+				</button>
+			{:else if !files.linked}
+				<p class="text-xs text-base-content/70">{$_('profile.calibreWeb.koboLinkBookFirst')}</p>
+			{:else if !hasKoboFormat}
+				<p class="text-xs text-base-content/70">{$_('profile.calibreWeb.koboFormatRequired')}</p>
+			{:else}
+				<p class="text-xs text-base-content/60">{$_('profile.calibreWeb.koboHelp')}</p>
+				<button
+					type="button"
+					class="btn btn-sm self-start {koboSelection?.selected ? 'btn-outline' : 'btn-primary'}"
+					onclick={toggleKoboSelection}
+					disabled={changingKoboSelection || !koboSelection?.ready}
+				>
+					{#if changingKoboSelection}
+						{$_('common.saving')}
+					{:else if koboSelection?.selected}
+						{$_('profile.calibreWeb.koboRemove')}
+					{:else}
+						{$_('profile.calibreWeb.koboAdd')}
+					{/if}
+				</button>
+			{/if}
+		</div>
 		{#if matchingUploadId !== null || (!files.linked && linkExistingOpen)}
 			<div class="rounded-lg border border-warning/30 bg-warning/5 p-3 flex flex-col gap-2">
 				<p class="text-sm font-medium">{matchingUploadId !== null ? $_('profile.calibreWeb.statusNeedsMatch') : $_('profile.calibreWeb.searchTitle')}</p>
