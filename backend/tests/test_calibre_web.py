@@ -1093,6 +1093,9 @@ def test_cw_client_kobo_api_uses_account_and_shelf_routes(monkeypatch: pytest.Mo
             return httpx.Response(201, json={"id": 7, "name": "Kobo", "is_owner": True, "is_public": False, "kobo_sync": True})
         if path.endswith("/shelves/7") and request.method == "POST":
             return httpx.Response(200, json={"id": 7, "name": "Kobo", "is_owner": True, "is_public": False, "kobo_sync": True})
+        if path.endswith("/shelves/7") and request.method == "GET":
+            assert request.url.params.get("select_all") == "true"
+            return httpx.Response(200, json={"ids": [], "total": 0})
         if path.endswith("/books/42/shelves"):
             return httpx.Response(200, json={"shelf_ids": [7]})
         if path.endswith("/shelves/7/books/42"):
@@ -1119,6 +1122,7 @@ def test_cw_client_kobo_api_uses_account_and_shelf_routes(monkeypatch: pytest.Mo
             shelf = await cw.create_shelf("Kobo", kobo_sync=True)
             assert shelf["id"] == 7
             assert (await cw.update_shelf(7, {"kobo_sync": True}))["kobo_sync"] is True
+            assert await cw.get_shelf_book_ids(7) == []
             assert await cw.get_book_shelves(42) == {7}
             await cw.add_book_to_shelf(7, 42)
             await cw.remove_book_from_shelf(7, 42)
@@ -1250,6 +1254,9 @@ def test_kobo_setup_marks_one_shelf_and_enables_selected_shelf_mode(
 
         async def list_shelves(self):
             return self.shelves
+
+        async def get_shelf_book_ids(self, _shelf_id):
+            return []
 
         async def get_account(self):
             return self.account
