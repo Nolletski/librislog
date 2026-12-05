@@ -104,6 +104,35 @@ class MetadataSyncResponse(BaseModel):
     synced: bool
     message: Optional[str] = None
 
+class KoboStatusResponse(BaseModel):
+    configured: bool
+    kobo_enabled: bool = False
+    smart_shelf_sync_enabled: bool = False
+    selected_shelf_sync: bool = False
+    shelf_exists: bool = False
+    shelf_id: Optional[int] = None
+    shelf_name: Optional[str] = None
+    shelf_kobo_sync: bool = False
+    ready: bool = False
+    message: Optional[str] = None
+
+
+class KoboSetupRequest(BaseModel):
+    # This explicit confirmation authorizes LibrisLog to make the Kobo shelf
+    # the only ordinary shelf selected for sync and enable selected-shelf mode.
+    confirm_empty_selection: bool = False
+
+
+class KoboSelectionRequest(BaseModel):
+    selected: bool
+
+
+class KoboSelectionResponse(BaseModel):
+    ready: bool
+    linked: bool = False
+    selected: bool = False
+    message: Optional[str] = None
+
 
 def _get_connection(session: Session, user_id: int) -> CalibreWebConnection:
     connection = session.exec(
@@ -879,3 +908,273 @@ async def sync_book_metadata(
     except CalibreWebError as exc:
         session.rollback()
         return MetadataSyncResponse(synced=False, message=str(exc))
+
+
+async def _kobo_status(client: CalibreWebClient, connection: CalibreWebConnection, session: Session) -> dict:
+    """Read CWNG's Kobo prerequisites without changing any remote settings."""
+    account = await client.get_account()
+    shelves = await client.list_shelves()
+    features = client.me.get("features") or {}
+    shelf = None
+
+    if connection.kobo_shelf_id is not None:
+        shelf = next(
+            (
+                item for item in shelves
+                if item.get("id") == connection.kobo_shelf_id
+                and item.get("is_owner") is True
+                and item.get("is_public") is False
+            ),
+            None,
+        )
+    if shelf is None:
+        matches = [
+            item for item in shelves
+            if item.get("name") == "Kobo"
+            and item.get("is_owner") is True
+            and item.get("is_public") is False
+        ]
+        if len(matches) > 1:
+            raise CalibreWebError("More than one private shelf named Kobo is owned by this CWNG account.")
+        shelf = matches[0] if matches else None
+
+    if shelf is not None and isinstance(shelf.get("id"), int):
+        connection.kobo_shelf_id = shelf["id"]
+        session.add(connection)
+
+    kobo_enabled = bool(features.get("kobo_sync"))
+    smart_shelf_sync_enabled = bool(features.get("kobo_sync_magic_shelves"))
+    selected_shelf_sync = bool(account.get("kobo_only_shelves_sync"))
+    shelf_kobo_sync = bool(shelf and shelf.get("kobo_sync"))
+    ready = bool(
+        kobo_enabled
+        and not smart_shelf_sync_enabled
+        and selected_shelf_sync
+        and shelf
+        and shelf_kobo_sync
+    )
+
+    message = None
+    if not kobo_enabled:
+        message = "Kobo sync is disabled globally in Calibre-Web NextGen."
+    elif smart_shelf_sync_enabled:
+        message = "CWNG smart-shelf sync is enabled; LibrisLog cannot guarantee that only the Kobo shelf will sync."
+    elif not shelf:
+        message = "The private Kobo shelf has not been created yet."
+    elif not shelf_kobo_sync:
+        message = "The Kobo shelf is not marked for Kobo synchronization."
+    elif not selected_shelf_sync:
+        message = "Selected-shelf synchronization is not enabled for this CWNG account."
+
+    return {
+        "configured": True,
+        "kobo_enabled": kobo_enabled,
+        "smart_shelf_sync_enabled": smart_shelf_sync_enabled,
+        "selected_shelf_sync": selected_shelf_sync,
+        "shelf_exists": shelf is not None,
+        "shelf_id": shelf.get("id") if shelf else None,
+        "shelf_name": shelf.get("name") if shelf else None,
+        "shelf_kobo_sync": shelf_kobo_sync,
+        "ready": ready,
+        "message": message,
+    }
+
+
+@router.get("/kobo/status", response_model=KoboStatusResponse)
+async def get_kobo_status(
+    current_user: User = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> KoboStatusResponse:
+    connection = _get_connection(session, current_user.id)
+    try:
+        async with CalibreWebClient(connection, session) as client:
+            status = await _kobo_status(client, connection, session)
+        session.commit()
+        return KoboStatusResponse(**status)
+    except CalibreWebError as exc:
+        session.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/kobo/setup", response_model=KoboStatusResponse)
+async def setup_kobo_sync(
+    body: KoboSetupRequest,
+    current_user: User = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> KoboStatusResponse:
+    """Create the private Kobo shelf and switch this CWNG account to it.
+
+    This is deliberately an explicit, confirmed operation: books outside the
+    selected shelf leave the server-synced Kobo catalogue at the next device
+    sync. It never deletes books, formats, or files from CWNG.
+    """
+    if not body.confirm_empty_selection:
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit confirmation is required before switching Kobo to an empty selected shelf.",
+        )
+
+    connection = _get_connection(session, current_user.id)
+    try:
+        async with CalibreWebClient(connection, session) as client:
+            features = client.me.get("features") or {}
+            if not features.get("kobo_sync"):
+                raise CalibreWebError("Enable Kobo sync in CWNG's global server settings before setting up LibrisLog.")
+            if features.get("kobo_sync_magic_shelves"):
+                raise CalibreWebError(
+                    "CWNG smart-shelf sync is enabled globally. Disable it first; otherwise additional smart shelves may still sync to Kobo."
+                )
+
+            shelves = await client.list_shelves()
+            shelf = None
+            if connection.kobo_shelf_id is not None:
+                shelf = next(
+                    (
+                        item for item in shelves
+                        if item.get("id") == connection.kobo_shelf_id
+                        and item.get("is_owner") is True
+                        and item.get("is_public") is False
+                    ),
+                    None,
+                )
+            if shelf is None:
+                matches = [
+                    item for item in shelves
+                    if item.get("name") == "Kobo"
+                    and item.get("is_owner") is True
+                    and item.get("is_public") is False
+                ]
+                if len(matches) > 1:
+                    raise CalibreWebError("More than one private shelf named Kobo is owned by this CWNG account.")
+                shelf = matches[0] if matches else None
+
+            if shelf is None:
+                shelf = await client.create_shelf("Kobo", kobo_sync=True)
+            if not isinstance(shelf.get("id"), int) or shelf.get("is_owner") is not True:
+                raise CalibreWebError("CWNG did not confirm ownership of the private Kobo shelf.")
+
+            if not shelf.get("kobo_sync"):
+                shelf = await client.update_shelf(int(shelf["id"]), {"kobo_sync": True})
+            if not shelf.get("kobo_sync"):
+                raise CalibreWebError("CWNG did not enable Kobo synchronization for the Kobo shelf.")
+
+            # The user explicitly chose an empty start. Clear other ordinary
+            # shelf marks so they cannot silently keep feeding the Kobo.
+            for other in shelves:
+                other_id = other.get("id")
+                if (
+                    isinstance(other_id, int)
+                    and other_id != shelf["id"]
+                    and other.get("is_owner") is True
+                    and other.get("kobo_sync") is True
+                ):
+                    await client.update_shelf(other_id, {"kobo_sync": False})
+
+            account = await client.get_account()
+            if not account.get("kobo_only_shelves_sync"):
+                await client.update_account_profile({"kobo_only_shelves_sync": True})
+
+            connection.kobo_shelf_id = int(shelf["id"])
+            session.add(connection)
+            status = await _kobo_status(client, connection, session)
+
+        session.commit()
+        return KoboStatusResponse(**status)
+    except CalibreWebError as exc:
+        session.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/books/{book_id}/kobo-selection", response_model=KoboSelectionResponse)
+async def get_book_kobo_selection(
+    book_id: int,
+    current_user: User = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> KoboSelectionResponse:
+    book = session.get(Book, book_id)
+    if book is None or book.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Book not found.")
+    connection = _get_connection(session, current_user.id)
+    link = session.exec(
+        select(CalibreWebBookLink).where(
+            CalibreWebBookLink.connection_id == connection.id,
+            CalibreWebBookLink.librislog_book_id == book_id,
+        )
+    ).first()
+    if link is None:
+        return KoboSelectionResponse(ready=False, linked=False, message="Link this book to CWNG before selecting it for Kobo.")
+
+    try:
+        async with CalibreWebClient(connection, session) as client:
+            status = await _kobo_status(client, connection, session)
+            selected = False
+            if status["ready"] and status["shelf_id"] is not None:
+                selected = int(status["shelf_id"]) in await client.get_book_shelves(link.calibre_book_id)
+        session.commit()
+        return KoboSelectionResponse(
+            ready=bool(status["ready"]),
+            linked=True,
+            selected=selected,
+            message=status.get("message"),
+        )
+    except CalibreWebError as exc:
+        session.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.put("/books/{book_id}/kobo-selection", response_model=KoboSelectionResponse)
+async def update_book_kobo_selection(
+    book_id: int,
+    body: KoboSelectionRequest,
+    current_user: User = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> KoboSelectionResponse:
+    """Add/remove only CWNG shelf membership; never delete the CWNG book or file."""
+    book = session.get(Book, book_id)
+    if book is None or book.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Book not found.")
+    connection = _get_connection(session, current_user.id)
+    link = session.exec(
+        select(CalibreWebBookLink).where(
+            CalibreWebBookLink.connection_id == connection.id,
+            CalibreWebBookLink.librislog_book_id == book_id,
+        )
+    ).first()
+    if link is None:
+        raise HTTPException(status_code=409, detail="Link this book to CWNG before selecting it for Kobo.")
+
+    try:
+        async with CalibreWebClient(connection, session) as client:
+            status = await _kobo_status(client, connection, session)
+            if not status["ready"] or status["shelf_id"] is None:
+                raise HTTPException(status_code=409, detail=status.get("message") or "Kobo sync is not ready.")
+            shelf_id = int(status["shelf_id"])
+            memberships = await client.get_book_shelves(link.calibre_book_id)
+            is_selected = shelf_id in memberships
+
+            if body.selected and not is_selected:
+                remote_book = await client.get_book(link.calibre_book_id)
+                supported_formats = _book_formats(remote_book) & {"EPUB", "PDF"}
+                if not supported_formats:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="This CWNG book has no EPUB or PDF file that can be sent to Kobo.",
+                    )
+                await client.add_book_to_shelf(shelf_id, link.calibre_book_id)
+                is_selected = shelf_id in await client.get_book_shelves(link.calibre_book_id)
+                if not is_selected:
+                    raise CalibreWebError("CWNG did not confirm that the book was added to the Kobo shelf.")
+            elif not body.selected and is_selected:
+                await client.remove_book_from_shelf(shelf_id, link.calibre_book_id)
+                is_selected = shelf_id in await client.get_book_shelves(link.calibre_book_id)
+                if is_selected:
+                    raise CalibreWebError("CWNG did not confirm that the book was removed from the Kobo shelf.")
+
+        session.commit()
+        return KoboSelectionResponse(ready=True, linked=True, selected=is_selected)
+    except HTTPException:
+        session.rollback()
+        raise
+    except CalibreWebError as exc:
+        session.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
