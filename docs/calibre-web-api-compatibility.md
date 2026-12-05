@@ -146,7 +146,8 @@ account. LibrisLog does not read, create, revoke, or reset Kobo pairing tokens.
 The first-time setup is an explicit action in LibrisLog. After confirmation it:
 
 1. Finds or creates the private Kobo shelf owned by the connected CWNG account.
-2. Enables the shelf's kobo_sync mark.
+2. Clears any existing book memberships from that shelf (membership only; no
+   book or file deletion) and enables the shelf's kobo_sync mark.
 3. Disables the kobo_sync mark on the account's other ordinary shelves, so
    they cannot continue to feed the device when selected-shelf mode is enabled.
 4. Sets the CWNG account's kobo_only_shelves_sync preference to true.
