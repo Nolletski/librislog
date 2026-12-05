@@ -1245,6 +1245,8 @@ def test_kobo_setup_marks_one_shelf_and_enables_selected_shelf_mode(
                 {"id": 8, "name": "Old shelf", "is_owner": True, "is_public": False, "kobo_sync": True},
             ]
             self.updated_shelves: list[tuple[int, dict]] = []
+            self.shelf_book_ids = [42]
+            self.removed_books: list[tuple[int, int]] = []
 
         async def __aenter__(self):
             return self
@@ -1256,7 +1258,11 @@ def test_kobo_setup_marks_one_shelf_and_enables_selected_shelf_mode(
             return self.shelves
 
         async def get_shelf_book_ids(self, _shelf_id):
-            return []
+            return list(self.shelf_book_ids)
+
+        async def remove_book_from_shelf(self, shelf_id, calibre_book_id):
+            self.removed_books.append((shelf_id, calibre_book_id))
+            self.shelf_book_ids.remove(calibre_book_id)
 
         async def get_account(self):
             return self.account
@@ -1288,4 +1294,6 @@ def test_kobo_setup_marks_one_shelf_and_enables_selected_shelf_mode(
     assert response.json()["shelf_id"] == 7
     assert connection.kobo_shelf_id == 7
     assert instances[0].updated_shelves == [(8, {"kobo_sync": False})]
+    assert instances[0].removed_books == [(7, 42)]
+    assert instances[0].shelf_book_ids == []
     assert instances[0].account["kobo_only_shelves_sync"] is True
