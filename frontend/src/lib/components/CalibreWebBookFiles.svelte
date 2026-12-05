@@ -227,7 +227,7 @@
 	}
 
 	async function toggleKoboSelection() {
-		if (!koboSelection?.ready || !files.linked || !hasKoboFormat || changingKoboSelection) return;
+		if (!koboSelection?.ready || !files.linked || (!hasKoboFormat && !koboSelection.selected) || changingKoboSelection) return;
 		changingKoboSelection = true;
 		message = null;
 		try {
@@ -356,24 +356,26 @@
 				</button>
 			{:else if !files.linked}
 				<p class="text-xs text-base-content/70">{$_('profile.calibreWeb.koboLinkBookFirst')}</p>
-			{:else if !hasKoboFormat}
-				<p class="text-xs text-base-content/70">{$_('profile.calibreWeb.koboFormatRequired')}</p>
 			{:else}
 				<p class="text-xs text-base-content/60">{$_('profile.calibreWeb.koboHelp')}</p>
-				<button
-					type="button"
-					class="btn btn-sm self-start {koboSelection?.selected ? 'btn-outline' : 'btn-primary'}"
-					onclick={toggleKoboSelection}
-					disabled={changingKoboSelection || !koboSelection?.ready}
-				>
-					{#if changingKoboSelection}
-						{$_('common.saving')}
-					{:else if koboSelection?.selected}
-						{$_('profile.calibreWeb.koboRemove')}
-					{:else}
-						{$_('profile.calibreWeb.koboAdd')}
-					{/if}
-				</button>
+				{#if !hasKoboFormat && !koboSelection?.selected}
+					<p class="text-xs text-base-content/70">{$_('profile.calibreWeb.koboFormatRequired')}</p>
+				{:else}
+					<button
+						type="button"
+						class="btn btn-sm self-start {koboSelection?.selected ? 'btn-outline' : 'btn-primary'}"
+						onclick={toggleKoboSelection}
+						disabled={changingKoboSelection || !koboSelection?.ready}
+					>
+						{#if changingKoboSelection}
+							{$_('common.saving')}
+						{:else if koboSelection?.selected}
+							{$_('profile.calibreWeb.koboRemove')}
+						{:else}
+							{$_('profile.calibreWeb.koboAdd')}
+						{/if}
+					</button>
+				{/if}
 			{/if}
 		</div>
 		{#if matchingUploadId !== null || (!files.linked && linkExistingOpen)}
