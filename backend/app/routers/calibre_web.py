@@ -1103,7 +1103,11 @@ async def setup_kobo_sync(
                     and other.get("is_owner") is True
                     and other.get("kobo_sync") is True
                 ):
-                    await client.update_shelf(other_id, {"kobo_sync": False})
+                    updated_other = await client.update_shelf(other_id, {"kobo_sync": False})
+                    if updated_other.get("kobo_sync"):
+                        raise CalibreWebError(
+                            "CWNG did not disable Kobo sync for one of the other ordinary shelves."
+                        )
 
             account = await client.get_account()
             if not account.get("kobo_only_shelves_sync"):
@@ -1113,6 +1117,8 @@ async def setup_kobo_sync(
             connection.kobo_setup_completed = True
             session.add(connection)
             status = await _kobo_status(client, connection, session)
+            if not status["ready"]:
+                raise CalibreWebError(status.get("message") or "CWNG Kobo setup could not be verified.")
 
         session.commit()
         return KoboStatusResponse(**status)
