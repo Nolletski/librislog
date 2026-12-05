@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/cwng-upload-task-correlation]
   pull_request:
     branches: [develop, main]
   workflow_dispatch:
