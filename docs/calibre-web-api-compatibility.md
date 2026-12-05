@@ -138,7 +138,7 @@ No deployment, merge, or changes to the live homelab are part of this branch.
 ## Kobo shelf selection
 
 LibrisLog can manage one private ordinary CWNG shelf named **Kobo** for the
-authenticated CWNG account that is already paired with Katrien's Kobo. The
+authenticated CWNG account that is already paired with the Kobo device. The
 connection must therefore use that same CWNG account: CWNG only allows the shelf
 owner to change the shelf's kobo_sync mark, and the Kobo token belongs to that
 account. LibrisLog does not read, create, revoke, or reset Kobo pairing tokens.
