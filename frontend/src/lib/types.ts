@@ -726,6 +726,26 @@ export interface CalibreWebFormat {
 	read_url: string | null;
 }
 
+export interface CalibreWebKoboStatus {
+	configured: boolean;
+	kobo_enabled: boolean;
+	smart_shelf_sync_enabled: boolean;
+	selected_shelf_sync: boolean;
+	shelf_exists: boolean;
+	shelf_id: number | null;
+	shelf_name: string | null;
+	shelf_kobo_sync: boolean;
+	ready: boolean;
+	message: string | null;
+}
+
+export interface CalibreWebKoboSelection {
+	ready: boolean;
+	linked: boolean;
+	selected: boolean;
+	message: string | null;
+}
+
 export interface CalibreWebBookLinkResult {
 	linked: boolean;
 	calibre_book_id: number;
