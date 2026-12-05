@@ -110,6 +110,7 @@ class KoboStatusResponse(BaseModel):
     smart_shelf_sync_enabled: bool = False
     selected_shelf_sync: bool = False
     shelf_exists: bool = False
+    shelf_empty: bool = False
     shelf_id: Optional[int] = None
     shelf_name: Optional[str] = None
     shelf_kobo_sync: bool = False
@@ -946,6 +947,11 @@ async def _kobo_status(client: CalibreWebClient, connection: CalibreWebConnectio
     smart_shelf_sync_enabled = bool(features.get("kobo_sync_magic_shelves"))
     selected_shelf_sync = bool(account.get("kobo_only_shelves_sync"))
     shelf_kobo_sync = bool(shelf and shelf.get("kobo_sync"))
+    shelf_empty = bool(
+        shelf is not None
+        and isinstance(shelf.get("count"), int)
+        and shelf.get("count") == 0
+    )
     other_marked_shelves = [
         item for item in shelves
         if item.get("is_owner") is True
@@ -958,6 +964,7 @@ async def _kobo_status(client: CalibreWebClient, connection: CalibreWebConnectio
         and selected_shelf_sync
         and shelf
         and shelf_kobo_sync
+        and shelf_empty
         and not other_marked_shelves
     )
 
@@ -972,6 +979,8 @@ async def _kobo_status(client: CalibreWebClient, connection: CalibreWebConnectio
         message = "The Kobo shelf is not marked for Kobo synchronization."
     elif not selected_shelf_sync:
         message = "Selected-shelf synchronization is not enabled for this CWNG account."
+    elif not shelf_empty:
+        message = "The Kobo shelf is not empty. Run the LibrisLog setup again to clear its book selection without deleting the books."
     elif other_marked_shelves:
         message = "Other CWNG shelves are also selected for Kobo sync. Run the LibrisLog setup again to make the Kobo shelf the only selected shelf."
 
@@ -981,6 +990,7 @@ async def _kobo_status(client: CalibreWebClient, connection: CalibreWebConnectio
         "smart_shelf_sync_enabled": smart_shelf_sync_enabled,
         "selected_shelf_sync": selected_shelf_sync,
         "shelf_exists": shelf is not None,
+        "shelf_empty": shelf_empty,
         "shelf_id": shelf.get("id") if shelf else None,
         "shelf_name": shelf.get("name") if shelf else None,
         "shelf_kobo_sync": shelf_kobo_sync,
