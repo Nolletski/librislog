@@ -594,7 +594,7 @@
       "connected": "Connection verified",
       "notConnected": "Not connected",
       "connectedAs": "Connected as",
-      "permissionNote": "The CWNG account needs upload and metadata-edit permissions, and uploads must be enabled on the server.",
+      "permissionNote": "Connect the same CWNG account that is already paired with the Kobo device. That account also needs upload and metadata-edit permissions, and uploads must be enabled on the server.",
       "disconnectConfirm": "Disconnecting removes the local connection, book links and upload history. It does not delete any books or files from Calibre-Web.",
       "saved": "Calibre-Web connection saved.",
       "removed": "Calibre-Web disconnected. Your CWNG library was not changed.",
