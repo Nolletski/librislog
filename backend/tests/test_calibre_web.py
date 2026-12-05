@@ -230,6 +230,71 @@ def test_upload_task_correlation_uses_new_task_and_filename() -> None:
     assert match["task_id"] == "new"
 
 
+def test_upload_task_correlation_falls_back_to_one_new_task_for_same_user() -> None:
+    tasks = [
+        {
+            "task_id": "generic-upload",
+            "user": "Reader One",
+            "taskMessage": "Upload: Upload done, processing, please wait...",
+        },
+        {
+            "task_id": "other-user",
+            "user": "Administrator",
+            "taskMessage": "Upload: Upload done, processing, please wait...",
+        },
+    ]
+    match = _task_for_upload(tasks, set(), "book.epub", "Reader One")
+    assert match is not None
+    assert match["task_id"] == "generic-upload"
+
+
+def test_upload_task_correlation_prefers_filename_match_over_generic_task() -> None:
+    tasks = [
+        {
+            "task_id": "generic",
+            "user": "Reader One",
+            "taskMessage": "Upload done, processing, please wait...",
+        },
+        {
+            "task_id": "filename-match",
+            "user": "Reader One",
+            "taskMessage": "Upload done: book.epub",
+        },
+    ]
+    match = _task_for_upload(tasks, set(), "book.epub", "Reader One")
+    assert match is not None
+    assert match["task_id"] == "filename-match"
+
+
+def test_upload_task_correlation_refuses_ambiguous_generic_tasks() -> None:
+    tasks = [
+        {
+            "task_id": "generic-1",
+            "user": "Reader One",
+            "taskMessage": "Upload done, processing, please wait...",
+        },
+        {
+            "task_id": "generic-2",
+            "user": "Reader One",
+            "taskMessage": "Upload done, processing, please wait...",
+        },
+    ]
+    assert _task_for_upload(tasks, set(), "book.epub", "Reader One") is None
+
+
+def test_upload_task_correlation_ignores_preexisting_generic_tasks() -> None:
+    tasks = [
+        {
+            "task_id": "already-running",
+            "user": "Reader One",
+            "taskMessage": "Upload done, processing, please wait...",
+        },
+    ]
+    assert _task_for_upload(
+        tasks, {"already-running"}, "book.epub", "Reader One"
+    ) is None
+
+
 def test_upload_task_correlation_unescapes_cwng_display_name() -> None:
     tasks = [
         {
