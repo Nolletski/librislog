@@ -66,7 +66,9 @@ import type {
 	CalibreWebUpload,
 	CalibreWebBookCandidate,
 	CalibreWebBookFiles,
-	CalibreWebBookLinkResult
+	CalibreWebBookLinkResult,
+	CalibreWebKoboStatus,
+	CalibreWebKoboSelection
 } from './types';
 import { apiKey, csrfToken } from './stores/auth';
 import { get } from 'svelte/store';
