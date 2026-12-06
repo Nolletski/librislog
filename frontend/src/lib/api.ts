@@ -68,7 +68,8 @@ import type {
 	CalibreWebBookFiles,
 	CalibreWebBookLinkResult,
 	CalibreWebKoboStatus,
-	CalibreWebKoboSelection
+	CalibreWebKoboSelection,
+	CalibreWebKoboShelf
 } from './types';
 import { apiKey, csrfToken } from './stores/auth';
 import { get } from 'svelte/store';
@@ -927,6 +928,16 @@ export const api = {
 			return request<CalibreWebUpload>(`/calibre-web/uploads/${uploadId}/match`, {
 				method: 'POST',
 				body: JSON.stringify({ calibre_book_id: calibreBookId, library_id: libraryId })
+			});
+		},
+
+		koboShelfBooks(): Promise<CalibreWebKoboShelf> {
+			return request<CalibreWebKoboShelf>('/calibre-web/kobo/books');
+		},
+
+		removeKoboShelfBook(calibreBookId: number): Promise<CalibreWebKoboSelection> {
+			return request<CalibreWebKoboSelection>(`/calibre-web/kobo/books/${calibreBookId}`, {
+				method: 'DELETE'
 			});
 		},
 

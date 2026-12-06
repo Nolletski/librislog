@@ -14,7 +14,7 @@
 	import { loadThemeFromStorage, applyThemeToDocument, setThemeMode, setCustomTheme, saveThemeToStorage, sanitizeThemeMode, THEME_MODE_KEY, CUSTOM_THEME_KEY } from '#lib/stores/theme.js';
 	import { sidebarCollapsed, loadSidebarFromStorage, toggleSidebar, SIDEBAR_COLLAPSED_KEY } from '#lib/stores/sidebar.js';
 	import { isActivePath } from '#lib/utils/nav.js';
-	import { LayoutDashboard, BookOpen, ScrollText, BarChart3, Settings, PanelLeftClose, PanelLeftOpen } from '@lucide/svelte';
+	import { LayoutDashboard, BookOpen, BookMarked, ScrollText, BarChart3, Settings, PanelLeftClose, PanelLeftOpen } from '@lucide/svelte';
 	import { version } from '#lib/version.js';
 	import VersionLink from '#lib/components/VersionLink.svelte';
 	import { checkForUpdate, type UpdateInfo } from '#lib/stores/updateCheck.js';
@@ -196,6 +196,7 @@
 		const items = [
 			{ href: '/dashboard', labelKey: 'nav.dashboard', Icon: LayoutDashboard },
 			{ href: '/library', labelKey: 'nav.library', Icon: BookOpen },
+			{ href: '/kobo', labelKey: 'nav.kobo', Icon: BookMarked },
 			{ href: '/timeline', labelKey: 'nav.timeline', Icon: ScrollText },
 			{ href: '/statistics', labelKey: 'nav.statistics', Icon: BarChart3 }
 		];
@@ -224,6 +225,10 @@
 
 		if (page.url.pathname.startsWith('/api-docs')) {
 			return `${$_('app.title')} - ${$_('settings.apiDocsTitle')}`;
+		}
+
+		if (page.url.pathname.startsWith('/kobo')) {
+			return `${$_('app.title')} - ${$_('nav.kobo')}`;
 		}
 
 		if (page.url.pathname.startsWith('/timeline')) {
