@@ -67,7 +67,7 @@
 		</div>
 		<button class="btn btn-ghost btn-sm" type="button" onclick={() => void loadBooks()} disabled={loading}>
 			<RefreshCw class="w-4 h-4" />
-			{$_('common.refresh')}
+			{$_('kobo.refresh')}
 		</button>
 	</div>
 
