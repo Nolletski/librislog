@@ -1053,3 +1053,250 @@ def test_upload_task_lookup_timeout_can_be_reconciled_by_later_poll(
     recovered = poll.json()
     assert recovered["status"] == "processing"
     assert recovered["calibre_task_id"] == "recovered-task"
+
+def test_cw_client_kobo_api_uses_account_and_shelf_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))],
+    )
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        path = request.url.path
+        if path.endswith("/auth/csrf"):
+            return httpx.Response(
+                200,
+                json={"csrf_token": "csrf-test-token"},
+                headers={"set-cookie": "session=authenticated; Path=/; HttpOnly; Secure"},
+            )
+        if path.endswith("/auth/login") or path.endswith("/auth/me"):
+            return httpx.Response(200, json={
+                "name": "Reader One",
+                "role": {"upload": True, "edit": True},
+                "features": {"uploading": True, "kobo_sync": True},
+            })
+        if path.endswith("/account") and request.method == "GET":
+            return httpx.Response(200, json={"kobo_only_shelves_sync": False})
+        if path.endswith("/account/profile"):
+            assert request.headers.get("x-csrftoken") == "csrf-test-token"
+            assert json.loads(request.content.decode("utf-8")) == {"kobo_only_shelves_sync": True}
+            return httpx.Response(200, json={"kobo_only_shelves_sync": True})
+        if path == "/api/v1/shelves" and request.method == "GET":
+            return httpx.Response(200, json={"items": []})
+        if path == "/api/v1/shelves" and request.method == "POST":
+            assert request.headers.get("x-csrftoken") == "csrf-test-token"
+            assert json.loads(request.content.decode("utf-8")) == {
+                "name": "Kobo", "is_public": False, "kobo_sync": True
+            }
+            return httpx.Response(201, json={"id": 7, "name": "Kobo", "is_owner": True, "is_public": False, "kobo_sync": True})
+        if path.endswith("/shelves/7") and request.method == "POST":
+            return httpx.Response(200, json={"id": 7, "name": "Kobo", "is_owner": True, "is_public": False, "kobo_sync": True})
+        if path.endswith("/shelves/7") and request.method == "GET":
+            assert request.url.params.get("select_all") == "true"
+            return httpx.Response(200, json={"ids": [], "total": 0})
+        if path.endswith("/books/42/shelves"):
+            return httpx.Response(200, json={"shelf_ids": [7]})
+        if path.endswith("/shelves/7/books/42"):
+            return httpx.Response(200, json={"shelf_id": 7, "book_id": 42, "on_shelf": True})
+        if path.endswith("/shelves/7/books/42/delete"):
+            return httpx.Response(204)
+        raise AssertionError(f"Unexpected request: {request.method} {request.url}")
+
+    connection = CalibreWebConnection(
+        user_id=1,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+
+    async def run() -> None:
+        async with CalibreWebClient(
+            connection,
+            _SessionStub(),  # type: ignore[arg-type]
+            transport=httpx.MockTransport(handler),
+        ) as cw:
+            assert (await cw.get_account())["kobo_only_shelves_sync"] is False
+            assert await cw.list_shelves() == []
+            shelf = await cw.create_shelf("Kobo", kobo_sync=True)
+            assert shelf["id"] == 7
+            assert (await cw.update_shelf(7, {"kobo_sync": True}))["kobo_sync"] is True
+            assert await cw.get_shelf_book_ids(7) == []
+            assert await cw.get_book_shelves(42) == {7}
+            await cw.add_book_to_shelf(7, 42)
+            await cw.remove_book_from_shelf(7, 42)
+            assert (await cw.update_account_profile({"kobo_only_shelves_sync": True}))[
+                "kobo_only_shelves_sync"
+            ] is True
+
+    asyncio.run(run())
+    assert not any("kobo-sync-token" in request.url.path or "kobo-full-sync" in request.url.path for request in requests)
+
+
+def test_removing_book_from_kobo_only_removes_shelf_membership(
+    client, session, monkeypatch
+) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+        kobo_shelf_id=7,
+        kobo_setup_completed=True,
+    )
+    book = Book(title="Keep this book", user_id=owner.id)
+    session.add_all([connection, book])
+    session.commit()
+    session.refresh(connection)
+    session.refresh(book)
+    assert connection.id is not None and book.id is not None
+
+    link = CalibreWebBookLink(
+        connection_id=connection.id,
+        librislog_book_id=book.id,
+        library_id="default",
+        calibre_book_id=42,
+    )
+    session.add(link)
+    session.commit()
+
+    memberships = {7}
+    removed: list[tuple[int, int]] = []
+
+    class FakeCalibreWebClient:
+        def __init__(self, _connection, _session):
+            self.me = {
+                "features": {
+                    "kobo_sync": True,
+                    "kobo_sync_magic_shelves": False,
+                }
+            }
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get_account(self):
+            return {"kobo_only_shelves_sync": True}
+
+        async def list_shelves(self):
+            return [{
+                "id": 7,
+                "name": "Kobo",
+                "is_owner": True,
+                "is_public": False,
+                "kobo_sync": True,
+            }]
+
+        async def get_book_shelves(self, _book_id):
+            return set(memberships)
+
+        async def remove_book_from_shelf(self, shelf_id, calibre_book_id):
+            removed.append((shelf_id, calibre_book_id))
+            memberships.discard(shelf_id)
+
+    monkeypatch.setattr(calibre_web_router, "CalibreWebClient", FakeCalibreWebClient)
+    response = client.put(
+        f"/api/calibre-web/books/{book.id}/kobo-selection",
+        json={"selected": False},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["selected"] is False
+    assert removed == [(7, 42)]
+
+    # The LibrisLog book, CWNG mapping and CWNG connection all remain intact.
+    assert session.get(Book, book.id) is not None
+    assert session.exec(
+        select(CalibreWebBookLink).where(CalibreWebBookLink.librislog_book_id == book.id)
+    ).first() is not None
+    assert session.get(CalibreWebConnection, connection.id) is not None
+
+def test_kobo_setup_marks_one_shelf_and_enables_selected_shelf_mode(
+    client, session, monkeypatch
+) -> None:
+    owner = session.exec(select(User).where(User.email == "test@example.com")).first()
+    assert owner is not None and owner.id is not None
+    connection = CalibreWebConnection(
+        user_id=owner.id,
+        base_url="https://ebooks.example.com",
+        username="reader",
+        password_encrypted=encrypt_api_key("secret"),
+    )
+    session.add(connection)
+    session.commit()
+    session.refresh(connection)
+    assert connection.id is not None
+
+    class FakeCalibreWebClient:
+        def __init__(self, _connection, _session):
+            self.me = {
+                "features": {
+                    "kobo_sync": True,
+                    "kobo_sync_magic_shelves": False,
+                }
+            }
+            self.account = {"kobo_only_shelves_sync": False}
+            self.shelves = [
+                {"id": 7, "name": "Kobo", "is_owner": True, "is_public": False, "kobo_sync": True},
+                {"id": 8, "name": "Old shelf", "is_owner": True, "is_public": False, "kobo_sync": True},
+            ]
+            self.updated_shelves: list[tuple[int, dict]] = []
+            self.shelf_book_ids = [42]
+            self.removed_books: list[tuple[int, int]] = []
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def list_shelves(self):
+            return self.shelves
+
+        async def get_shelf_book_ids(self, _shelf_id):
+            return list(self.shelf_book_ids)
+
+        async def remove_book_from_shelf(self, shelf_id, calibre_book_id):
+            self.removed_books.append((shelf_id, calibre_book_id))
+            self.shelf_book_ids.remove(calibre_book_id)
+
+        async def get_account(self):
+            return self.account
+
+        async def update_shelf(self, shelf_id, payload):
+            self.updated_shelves.append((shelf_id, payload))
+            shelf = next(item for item in self.shelves if item["id"] == shelf_id)
+            shelf.update(payload)
+            return shelf
+
+        async def update_account_profile(self, payload):
+            self.account.update(payload)
+            return self.account
+
+    instances: list[FakeCalibreWebClient] = []
+
+    def fake_client(*args):
+        instance = FakeCalibreWebClient(*args)
+        instances.append(instance)
+        return instance
+
+    monkeypatch.setattr(calibre_web_router, "CalibreWebClient", fake_client)
+    response = client.post(
+        "/api/calibre-web/kobo/setup",
+        json={"confirm_empty_selection": True},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["ready"] is True
+    assert response.json()["shelf_id"] == 7
+    session.refresh(connection)
+    assert connection.kobo_shelf_id == 7
+    assert connection.kobo_setup_completed is True
+    assert instances[0].updated_shelves == [(8, {"kobo_sync": False})]
+    assert instances[0].removed_books == [(7, 42)]
+    assert instances[0].shelf_book_ids == []
+    assert instances[0].account["kobo_only_shelves_sync"] is True

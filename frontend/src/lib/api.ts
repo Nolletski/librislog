@@ -66,7 +66,9 @@ import type {
 	CalibreWebUpload,
 	CalibreWebBookCandidate,
 	CalibreWebBookFiles,
-	CalibreWebBookLinkResult
+	CalibreWebBookLinkResult,
+	CalibreWebKoboStatus,
+	CalibreWebKoboSelection
 } from './types';
 import { apiKey, csrfToken } from './stores/auth';
 import { get } from 'svelte/store';
@@ -925,6 +927,28 @@ export const api = {
 			return request<CalibreWebUpload>(`/calibre-web/uploads/${uploadId}/match`, {
 				method: 'POST',
 				body: JSON.stringify({ calibre_book_id: calibreBookId, library_id: libraryId })
+			});
+		},
+
+		koboStatus(): Promise<CalibreWebKoboStatus> {
+			return request<CalibreWebKoboStatus>('/calibre-web/kobo/status');
+		},
+
+		setupKobo(): Promise<CalibreWebKoboStatus> {
+			return request<CalibreWebKoboStatus>('/calibre-web/kobo/setup', {
+				method: 'POST',
+				body: JSON.stringify({ confirm_empty_selection: true })
+			});
+		},
+
+		koboSelection(bookId: number): Promise<CalibreWebKoboSelection> {
+			return request<CalibreWebKoboSelection>(`/calibre-web/books/${bookId}/kobo-selection`);
+		},
+
+		setKoboSelection(bookId: number, selected: boolean): Promise<CalibreWebKoboSelection> {
+			return request<CalibreWebKoboSelection>(`/calibre-web/books/${bookId}/kobo-selection`, {
+				method: 'PUT',
+				body: JSON.stringify({ selected })
 			});
 		},
 

@@ -133,3 +133,46 @@ stored CWNG credentials and session cookies undecryptable.
   conversions are verified.
 
 No deployment, merge, or changes to the live homelab are part of this branch.
+
+
+## Kobo shelf selection
+
+LibrisLog can manage one private ordinary CWNG shelf named **Kobo** for the
+authenticated CWNG account that is already paired with the Kobo device. The
+connection must therefore use that same CWNG account: CWNG only allows the shelf
+owner to change the shelf's kobo_sync mark, and the Kobo token belongs to that
+account. LibrisLog does not read, create, revoke, or reset Kobo pairing tokens.
+
+The first-time setup is an explicit action in LibrisLog. After confirmation it:
+
+1. Finds or creates the private Kobo shelf owned by the connected CWNG account.
+2. Clears any existing book memberships from that shelf (membership only; no
+   book or file deletion) and enables the shelf's kobo_sync mark.
+3. Disables the kobo_sync mark on the account's other ordinary shelves, so
+   they cannot continue to feed the device when selected-shelf mode is enabled.
+4. Sets the CWNG account's kobo_only_shelves_sync preference to true.
+
+CWNG global Kobo sync must already be enabled. Global smart-shelf sync must be
+disabled because CWNG evaluates smart shelves separately from ordinary selected
+shelves; otherwise LibrisLog cannot guarantee that the Kobo shelf is the only
+source of books.
+
+Switching an existing account from whole-library sync to selected-shelf sync
+means books outside the Kobo shelf leave the **server-synced Kobo catalogue**
+at the next device sync. This is intentional for the empty-start workflow.
+CWNG retains those books and their ebook files. LibrisLog never calls a CWNG
+book-delete, format-delete, or library-delete endpoint for Kobo selection
+changes. Removing a book only removes its membership in the private Kobo
+shelf. Already downloaded local copies on the physical Kobo are device-side
+state and are not guaranteed to be deleted by shelf removal.
+
+A selected book must have a linked CWNG book and an EPUB or PDF format. Adding
+or removing shelf membership is idempotent and verified by reading the book's
+shelf memberships after the write. Kobo itself initiates device synchronization;
+LibrisLog can report that a selection is ready for the next sync, but cannot
+force the physical device to start one.
+
+The normal workflow is entirely in LibrisLog. The CWNG UI is not required for
+uploading, linking, selecting, or removing books. A one-time CWNG administrator
+configuration may still be necessary if global Kobo sync is disabled or smart
+shelf sync is enabled.

@@ -401,3 +401,120 @@ class CalibreWebClient:
         if response.status_code != 200:
             raise CalibreWebError("Calibre-Web rejected the metadata update.")
         return self._json_object(response)
+
+
+    async def get_account(self) -> dict:
+        """Read the authenticated CWNG user's account-level sync preferences."""
+        response = await self._request("GET", "api/v1/account")
+        if response.status_code != 200:
+            raise CalibreWebError("Could not read the Calibre-Web account settings.")
+        return self._json_object(response)
+
+    async def update_account_profile(self, payload: dict) -> dict:
+        """Update only explicitly supplied fields on the authenticated account."""
+        response = await self._request(
+            "POST",
+            "api/v1/account/profile",
+            json=payload,
+            headers={
+                "X-CSRFToken": self.csrf_token or "",
+                "X-CSRF-Token": self.csrf_token or "",
+                "Accept": "application/json",
+            },
+        )
+        if response.status_code != 200:
+            raise CalibreWebError("Calibre-Web rejected the account setting update.")
+        return self._json_object(response)
+
+    async def list_shelves(self) -> list[dict]:
+        response = await self._request("GET", "api/v1/shelves")
+        if response.status_code != 200:
+            raise CalibreWebError("Could not read Calibre-Web shelves.")
+        items = self._json_object(response).get("items", [])
+        return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+    async def create_shelf(self, name: str, *, kobo_sync: bool = True) -> dict:
+        response = await self._request(
+            "POST",
+            "api/v1/shelves",
+            json={"name": name, "is_public": False, "kobo_sync": kobo_sync},
+            headers={
+                "X-CSRFToken": self.csrf_token or "",
+                "X-CSRF-Token": self.csrf_token or "",
+                "Accept": "application/json",
+            },
+        )
+        if response.status_code not in (200, 201):
+            raise CalibreWebError("Could not create the private Kobo shelf in Calibre-Web.")
+        return self._json_object(response)
+
+    async def update_shelf(self, shelf_id: int, payload: dict) -> dict:
+        response = await self._request(
+            "POST",
+            f"api/v1/shelves/{shelf_id}",
+            json=payload,
+            headers={
+                "X-CSRFToken": self.csrf_token or "",
+                "X-CSRF-Token": self.csrf_token or "",
+                "Accept": "application/json",
+            },
+        )
+        if response.status_code != 200:
+            raise CalibreWebError("Could not update the Kobo shelf in Calibre-Web.")
+        return self._json_object(response)
+
+    async def get_shelf_book_ids(self, shelf_id: int) -> list[int]:
+        """Return every book id on a shelf using CWNG's bounded select-all API."""
+        response = await self._request(
+            "GET",
+            f"api/v1/shelves/{shelf_id}",
+            params={"select_all": "true"},
+        )
+        if response.status_code != 200:
+            raise CalibreWebError("Could not read the Kobo shelf contents in Calibre-Web.")
+        payload = self._json_object(response)
+        ids = payload.get("ids", [])
+        if not isinstance(ids, list):
+            raise CalibreWebError("Calibre-Web returned an invalid Kobo shelf membership list.")
+        try:
+            return [int(value) for value in ids]
+        except (TypeError, ValueError) as exc:
+            raise CalibreWebError("Calibre-Web returned an invalid Kobo shelf book id.") from exc
+
+    async def get_book_shelves(self, calibre_book_id: int) -> set[int]:
+        response = await self._request("GET", f"api/v1/books/{calibre_book_id}/shelves")
+        if response.status_code != 200:
+            raise CalibreWebError("Could not read the book's Calibre-Web shelf membership.")
+        ids = self._json_object(response).get("shelf_ids", [])
+        return {int(value) for value in ids if isinstance(value, int) or (isinstance(value, str) and value.isdigit())}
+
+    async def add_book_to_shelf(self, shelf_id: int, calibre_book_id: int) -> None:
+        response = await self._request(
+            "POST",
+            f"api/v1/shelves/{shelf_id}/books/{calibre_book_id}",
+            json={},
+            headers={
+                "X-CSRFToken": self.csrf_token or "",
+                "X-CSRF-Token": self.csrf_token or "",
+                "Accept": "application/json",
+            },
+        )
+        # CWNG may return 409 when a concurrent request already added it.
+        if response.status_code not in (200, 201, 409):
+            raise CalibreWebError("Could not add the book to the Kobo shelf in Calibre-Web.")
+
+    async def remove_book_from_shelf(self, shelf_id: int, calibre_book_id: int) -> None:
+        response = await self._request(
+            "POST",
+            f"api/v1/shelves/{shelf_id}/books/{calibre_book_id}/delete",
+            json={},
+            headers={
+                "X-CSRFToken": self.csrf_token or "",
+                "X-CSRF-Token": self.csrf_token or "",
+                "Accept": "application/json",
+            },
+        )
+        # Membership was checked immediately before this call. 404 means a
+        # concurrent request already removed it; no book or file is deleted.
+        if response.status_code not in (200, 204, 404):
+            raise CalibreWebError("Could not remove the book from the Kobo shelf in Calibre-Web.")
