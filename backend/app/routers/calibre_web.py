@@ -1205,6 +1205,36 @@ async def get_kobo_shelf_books(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.delete("/kobo/books/{calibre_book_id}", response_model=KoboSelectionResponse)
+async def remove_kobo_shelf_book(
+    calibre_book_id: int,
+    current_user: User = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> KoboSelectionResponse:
+    """Remove a book from this user's Kobo shelf without deleting the book."""
+    connection = _get_connection(session, current_user.id)
+    try:
+        async with CalibreWebClient(connection, session) as client:
+            status = await _kobo_status(client, connection, session)
+            if not status["ready"] or status["shelf_id"] is None:
+                raise HTTPException(status_code=409, detail=status.get("message") or "Kobo sync is not ready.")
+            shelf_id = int(status["shelf_id"])
+            memberships = await client.get_book_shelves(calibre_book_id)
+            if shelf_id not in memberships:
+                raise HTTPException(status_code=404, detail="This book is not on the Kobo shelf.")
+            await client.remove_book_from_shelf(shelf_id, calibre_book_id)
+            if shelf_id in await client.get_book_shelves(calibre_book_id):
+                raise CalibreWebError("CWNG did not confirm that the book was removed from the Kobo shelf.")
+        session.commit()
+        return KoboSelectionResponse(ready=True, linked=True, selected=False)
+    except HTTPException:
+        session.rollback()
+        raise
+    except CalibreWebError as exc:
+        session.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.get("/books/{book_id}/kobo-selection", response_model=KoboSelectionResponse)
 async def get_book_kobo_selection(
     book_id: int,
