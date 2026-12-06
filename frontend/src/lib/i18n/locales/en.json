@@ -15,6 +15,7 @@
     "library": "Library",
     "timeline": "Timeline",
     "statistics": "Statistics",
+    "kobo": "Kobo",
     "data": "Data",
     "want_to_read": "Want to Read",
     "currently_reading": "Reading",
@@ -789,6 +790,22 @@
       "timelineMore": "and {count} more",
       "themeToggle": "Toggle theme"
     }
+  },
+  "kobo": {
+    "title": "Katrien's Kobo shelf",
+    "subtitle": "Books currently selected to sync to Katrien's Kobo",
+    "bookCount": "{count} books on the shelf",
+    "emptyTitle": "The Kobo shelf is empty",
+    "emptyDescription": "Select books from your library to send them to Kobo.",
+    "notReadyTitle": "Kobo sync is not ready",
+    "remove": "Remove from Kobo",
+    "removing": "Removing...",
+    "removeConfirm": "Remove \"{title}\" from Katrien's Kobo shelf? The book and ebook file will remain in Calibre-Web NextGen.",
+    "removed": "Book removed from the Kobo shelf.",
+    "loadError": "Could not load the Kobo shelf.",
+    "retry": "Try again",
+    "unknownAuthor": "Unknown author",
+    "unlinked": "Not linked to a LibrisLog book"
   },
   "timeline": {
     "title": "Reading Timeline",
