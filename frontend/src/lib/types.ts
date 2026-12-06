@@ -740,6 +740,20 @@ export interface CalibreWebKoboStatus {
 	message: string | null;
 }
 
+export interface CalibreWebKoboShelfBook {
+	calibre_book_id: number;
+	librislog_book_id: number | null;
+	title: string;
+	authors: string[];
+	cover_url: string | null;
+}
+
+export interface CalibreWebKoboShelf {
+	ready: boolean;
+	books: CalibreWebKoboShelfBook[];
+	message: string | null;
+}
+
 export interface CalibreWebKoboSelection {
 	ready: boolean;
 	linked: boolean;
