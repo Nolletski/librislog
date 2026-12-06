@@ -805,7 +805,9 @@
     "loadError": "Could not load the Kobo shelf.",
     "retry": "Try again",
     "unknownAuthor": "Unknown author",
-    "unlinked": "Not linked to a LibrisLog book"
+    "unlinked": "Not linked to a LibrisLog book",
+    "refresh": "Refresh",
+    "coverAlt": "Cover of {title}"
   },
   "timeline": {
     "title": "Reading Timeline",
