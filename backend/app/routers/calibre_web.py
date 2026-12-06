@@ -124,6 +124,20 @@ class KoboSetupRequest(BaseModel):
     confirm_empty_selection: bool = False
 
 
+class KoboShelfBookRead(BaseModel):
+    calibre_book_id: int
+    librislog_book_id: Optional[int] = None
+    title: str
+    authors: list[str] = PydanticField(default_factory=list)
+    cover_url: Optional[str] = None
+
+
+class KoboShelfResponse(BaseModel):
+    ready: bool
+    books: list[KoboShelfBookRead] = PydanticField(default_factory=list)
+    message: Optional[str] = None
+
+
 class KoboSelectionRequest(BaseModel):
     selected: bool
 
@@ -1122,6 +1136,70 @@ async def setup_kobo_sync(
 
         session.commit()
         return KoboStatusResponse(**status)
+    except CalibreWebError as exc:
+        session.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/kobo/books", response_model=KoboShelfResponse)
+async def get_kobo_shelf_books(
+    current_user: User = Depends(require_user),
+    session: Session = Depends(get_session),
+) -> KoboShelfResponse:
+    """List the books on this user's verified private Kobo shelf."""
+    connection = _get_connection(session, current_user.id)
+    try:
+        async with CalibreWebClient(connection, session) as client:
+            status = await _kobo_status(client, connection, session)
+            if not status["ready"] or status["shelf_id"] is None:
+                session.commit()
+                return KoboShelfResponse(ready=False, message=status.get("message"), books=[])
+
+            calibre_ids = await client.get_shelf_book_ids(int(status["shelf_id"]))
+            links = session.exec(
+                select(CalibreWebBookLink).where(
+                    CalibreWebBookLink.connection_id == connection.id,
+                    CalibreWebBookLink.calibre_book_id.in_(calibre_ids),
+                )
+            ).all() if calibre_ids else []
+            links_by_calibre_id = {link.calibre_book_id: link for link in links}
+            books: list[KoboShelfBookRead] = []
+            for calibre_book_id in calibre_ids:
+                link = links_by_calibre_id.get(calibre_book_id)
+                local_book = session.get(Book, link.librislog_book_id) if link else None
+                if local_book is not None and local_book.user_id == current_user.id:
+                    authors = list(local_book.authors or [])
+                    if not authors and local_book.author:
+                        authors = [local_book.author]
+                    books.append(KoboShelfBookRead(
+                        calibre_book_id=calibre_book_id,
+                        librislog_book_id=local_book.id,
+                        title=local_book.title,
+                        authors=authors,
+                        cover_url=local_book.cover_url,
+                    ))
+                    continue
+
+                remote = await client.get_book(calibre_book_id)
+                raw_authors = remote.get("authors") or remote.get("author") or []
+                if isinstance(raw_authors, str):
+                    authors = [part.strip() for part in raw_authors.split(",") if part.strip()]
+                elif isinstance(raw_authors, list):
+                    authors = [
+                        str(item.get("name") if isinstance(item, dict) else item).strip()
+                        for item in raw_authors
+                        if str(item.get("name") if isinstance(item, dict) else item).strip()
+                    ]
+                else:
+                    authors = []
+                books.append(KoboShelfBookRead(
+                    calibre_book_id=calibre_book_id,
+                    title=str(remote.get("title") or "Untitled"),
+                    authors=authors,
+                    cover_url=None,
+                ))
+        session.commit()
+        return KoboShelfResponse(ready=True, books=books)
     except CalibreWebError as exc:
         session.rollback()
         raise HTTPException(status_code=502, detail=str(exc)) from exc
