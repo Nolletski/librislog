@@ -1163,12 +1163,13 @@ async def get_kobo_shelf_books(
                 )
             ).all() if calibre_ids else []
             links_by_calibre_id = {link.calibre_book_id: link for link in links}
+            authors_by_book_id = load_authors_batch(session, [link.librislog_book_id for link in links])
             books: list[KoboShelfBookRead] = []
             for calibre_book_id in calibre_ids:
                 link = links_by_calibre_id.get(calibre_book_id)
                 local_book = session.get(Book, link.librislog_book_id) if link else None
                 if local_book is not None and local_book.user_id == current_user.id:
-                    authors = list(local_book.authors or [])
+                    authors = authors_by_book_id.get(local_book.id or 0, [])
                     if not authors and local_book.author:
                         authors = [local_book.author]
                     books.append(KoboShelfBookRead(
